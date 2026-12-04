@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <!-- Política de segurança: só arquivos desta página e o Apps Script do Google; nada inline, nada de terceiros. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob: mediastream:; connect-src https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+    <meta name="referrer" content="no-referrer">
+    <meta name="theme-color" content="#0d3b45">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Medaz">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <title>Medaz</title>
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="apple-touch-icon" href="icones/icone-180.png">
+    <link rel="icon" href="icones/icone-192.png">
+    <link rel="stylesheet" href="app.css">
+    <script src="vendor/jsQR.js" defer></script>
+    <script src="app.js" type="module"></script>
+</head>
+<body>
+    <header class="topo">
+        <img src="icones/logo.svg" alt="Medaz" class="logo">
+        <span id="selo-pareado" class="selo" hidden>🔒 Pareado</span>
+    </header>
+
+    <main>
+        <!-- Sem pareamento -->
+        <section id="tela-parear" class="tela" hidden>
+            <h1>Bem-vindo ao Medaz</h1>
+            <p>Para enviar medições ao seu computador, pareie este iPhone. No computador, abra <b>Celular → iPhone</b> e toque em <b>Parear o iPhone</b>.</p>
+            <p id="aviso-instalar" class="aviso" hidden>Antes, adicione esta página à tela de início: toque em <b>Compartilhar</b> e em <b>Adicionar à Tela de Início</b>, e abra o Medaz por lá.</p>
+            <button type="button" id="botao-ler-qr" class="botao principal">Ler o QR do computador</button>
+            <div id="conferencia" class="cartao" hidden>
+                <p>O código no computador é este?</p>
+                <p id="codigo-conferencia" class="codigo"></p>
+                <div class="linha-botoes">
+                    <button type="button" id="botao-confirmar-pareamento" class="botao principal">Sim, parear</button>
+                    <button type="button" id="botao-recusar-pareamento" class="botao">Não</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- Início -->
+        <section id="tela-inicio" class="tela" hidden>
+            <div class="cartao">
+                <p id="ultima-rotulo" class="rotulo">Nenhuma medição enviada ainda</p>
+                <p class="numero-grande"><span id="ultima-valor">—</span> <small>mg/dL</small></p>
+                <span id="ultima-faixa" class="etiqueta" hidden></span>
+            </div>
+            <button type="button" id="botao-foto" class="botao-foto">
+                <span class="icone-camera" aria-hidden="true">📷</span>
+                Fotografar glicosímetro
+                <small id="sugestao-periodo"></small>
+            </button>
+            <div class="atalhos">
+                <button type="button" data-ir="medicao">⌨️ Digitar valor</button>
+                <button type="button" data-ir="insulina">💉 Insulina</button>
+                <button type="button" data-ir="atividade">🚶 Atividade</button>
+            </div>
+            <p id="estado-fila" class="estado" role="status"></p>
+        </section>
+
+        <!-- Câmera -->
+        <section id="tela-camera" class="tela tela-camera" hidden>
+            <div class="moldura-video">
+                <video id="video" muted playsinline></video>
+                <div id="quadro-visor" class="quadro" hidden></div>
+            </div>
+            <p id="dica-camera" class="dica"></p>
+            <div class="linha-botoes">
+                <button type="button" id="botao-tirar" class="botao principal" hidden>Tirar foto</button>
+                <button type="button" id="botao-cancelar-camera" class="botao">Cancelar</button>
+            </div>
+        </section>
+
+        <!-- Medição -->
+        <section id="tela-medicao" class="tela" hidden>
+            <h1>Glicemia</h1>
+            <img id="foto-visor" class="foto" alt="Foto do visor" hidden>
+            <label class="campo"><span>Glicemia (mg/dL)</span><input id="medicao-valor" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" class="entrada-grande" autocomplete="off"></label>
+            <p id="medicao-dica" class="dica"></p>
+            <span id="medicao-faixa" class="etiqueta" hidden></span>
+            <p class="rotulo-campo">Período</p>
+            <div id="medicao-periodos" class="chips" role="radiogroup" aria-label="Período"></div>
+            <div class="campos-duplos">
+                <label class="campo"><span>Data</span><input id="medicao-data" type="date"></label>
+                <label class="campo"><span>Hora</span><input id="medicao-hora" type="time"></label>
+            </div>
+            <details class="extra"><summary>+ Insulina aplicada agora</summary>
+                <div class="campos-duplos">
+                    <label class="campo"><span>Tipo</span><select id="medicao-insulina-tipo"><option value="rapida">Rápida</option><option value="basal">Basal (lenta)</option></select></label>
+                    <label class="campo"><span>Unidades</span><input id="medicao-insulina-unidades" type="text" inputmode="decimal" placeholder="Ex.: 6"></label>
+                </div>
+            </details>
+            <details class="extra"><summary>+ Nota</summary>
+                <label class="campo"><span>Observação</span><textarea id="medicao-observacao" maxlength="500" rows="2"></textarea></label>
+            </details>
+            <p id="medicao-erro" class="erro" role="alert"></p>
+            <button type="button" id="botao-enviar-medicao" class="botao principal">🔒 Enviar cifrado</button>
+            <button type="button" data-ir="inicio" class="botao">Cancelar</button>
+        </section>
+
+        <!-- Insulina -->
+        <section id="tela-insulina" class="tela" hidden>
+            <h1>Insulina</h1>
+            <p class="dica">O Medaz só registra a dose que você aplicou. Ele não calcula dose.</p>
+            <div class="campos-duplos">
+                <label class="campo"><span>Tipo</span><select id="insulina-tipo"><option value="rapida">Rápida</option><option value="basal">Basal (lenta)</option></select></label>
+                <label class="campo"><span>Unidades</span><input id="insulina-unidades" type="text" inputmode="decimal" placeholder="Ex.: 4,5"></label>
+            </div>
+            <label class="campo"><span>Insulina (opcional)</span><input id="insulina-nome" type="text" maxlength="60"></label>
+            <div class="campos-duplos">
+                <label class="campo"><span>Data</span><input id="insulina-data" type="date"></label>
+                <label class="campo"><span>Hora</span><input id="insulina-hora" type="time"></label>
+            </div>
+            <p id="insulina-erro" class="erro" role="alert"></p>
+            <button type="button" id="botao-enviar-insulina" class="botao principal">🔒 Enviar cifrado</button>
+            <button type="button" data-ir="inicio" class="botao">Cancelar</button>
+        </section>
+
+        <!-- Atividade -->
+        <section id="tela-atividade" class="tela" hidden>
+            <h1>Atividade física</h1>
+            <div class="campos-duplos">
+                <label class="campo"><span>Tipo</span><select id="atividade-tipo"></select></label>
+                <label class="campo"><span>Duração (min)</span><input id="atividade-duracao" type="text" inputmode="numeric" value="30"></label>
+            </div>
+            <label class="campo"><span>Intensidade</span><select id="atividade-intensidade"></select></label>
+            <div class="campos-duplos">
+                <label class="campo"><span>Data</span><input id="atividade-data" type="date"></label>
+                <label class="campo"><span>Início</span><input id="atividade-hora" type="time"></label>
+            </div>
+            <p id="atividade-erro" class="erro" role="alert"></p>
+            <button type="button" id="botao-enviar-atividade" class="botao principal">🔒 Enviar cifrado</button>
+            <button type="button" data-ir="inicio" class="botao">Cancelar</button>
+        </section>
+
+        <!-- Hoje -->
+        <section id="tela-hoje" class="tela" hidden>
+            <h1>Hoje</h1>
+            <div id="hoje-medias" class="medias"></div>
+            <ul id="hoje-lista" class="lista"></ul>
+            <p id="hoje-origem" class="dica"></p>
+        </section>
+
+        <!-- Ajustes -->
+        <section id="tela-ajustes" class="tela" hidden>
+            <h1>Ajustes</h1>
+            <div class="cartao">
+                <p class="rotulo">Pareado em</p><p id="ajustes-pareado-em"></p>
+                <p class="rotulo">Código de conferência</p><p id="ajustes-codigo" class="codigo pequeno"></p>
+                <p class="rotulo">Aguardando envio</p><p id="ajustes-pendentes"></p>
+            </div>
+            <div class="cartao">
+                <p class="rotulo">Lembretes e alertas</p>
+                <p id="avisos-estado">Desligados.</p>
+                <p class="dica">Lembram de medir nos horários dos períodos e avisam 15 minutos depois de uma hipo e 2 horas depois de uma glicemia muito alta, se não houver medição nova. O texto é montado aqui no iPhone; o Google só manda o sinal.</p>
+            </div>
+            <button type="button" id="botao-ativar-avisos" class="botao principal">🔔 Ativar lembretes e alertas</button>
+            <button type="button" id="botao-enviar-agora" class="botao">Enviar agora</button>
+            <button type="button" id="botao-desparear" class="botao perigo">Desparear este iPhone</button>
+            <p class="dica">Desparear apaga as chaves deste iPhone. Revogue também no computador (Celular → iPhone).</p>
+            <p class="dica">As medições saem daqui cifradas e só o seu computador consegue abrir.</p>
+        </section>
+    </main>
+
+    <div id="aviso-flutuante" class="aviso-flutuante" role="status" hidden></div>
+
+    <nav id="barra" class="barra" hidden>
+        <button type="button" data-ir="inicio" class="ativa">🏠<span>Início</span></button>
+        <button type="button" data-ir="hoje">📋<span>Hoje</span></button>
+        <button type="button" data-ir="ajustes">⚙️<span>Ajustes</span></button>
+    </nav>
+</body>
+</html>
