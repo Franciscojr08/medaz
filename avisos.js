@@ -11,8 +11,10 @@
     const diaDe = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${dois(d.getMonth() + 1)}-${dois(d.getDate())}`; };
 
     /**
+     * O texto nunca leva o valor da glicemia: o aviso aparece na tela de bloqueio do iPhone.
+     *
      * @param {number} agora ms
-     * @param {{lembretes?: Array<{id: string, periodo: string, rotulo: string, hora: string}>, pulados?: string[], avisados?: string[], acompanhamentos?: Array<{id: string, tipo: 'hipo'|'alto', valor: number, em: number}>}} dados
+     * @param {{lembretes?: Array<{id: string, periodo: string, rotulo: string, hora: string}>, pulados?: string[], avisados?: string[], acompanhamentos?: Array<{id: string, tipo: 'hipo'|'alto', em: number}>}} dados
      * @returns {{avisos: Array<{tag: string, titulo: string, corpo: string}>, avisados: string[], vencidos: string[]}}
      */
     function decidirAvisos(agora, dados) {
@@ -27,8 +29,8 @@
             if (acompanhamento.em > agora) continue;
             vencidos.push(acompanhamento.id);
             avisos.push(acompanhamento.tipo === 'hipo'
-                ? { tag: `acompanhamento-${acompanhamento.id}`, titulo: 'Medaz', corpo: `Glicemia ${acompanhamento.valor} há 15 min. Já tratou? Meça de novo para confirmar que subiu.` }
-                : { tag: `acompanhamento-${acompanhamento.id}`, titulo: 'Medaz', corpo: `Glicemia ${acompanhamento.valor} há 2 horas. Meça de novo; se continuar acima de 250 ou houver náusea, vômito ou mal-estar, siga o plano do seu médico.` });
+                ? { tag: `acompanhamento-${acompanhamento.id}`, titulo: 'Medaz', corpo: 'Hipoglicemia há 15 min. Já tratou? Meça de novo para confirmar que subiu.' }
+                : { tag: `acompanhamento-${acompanhamento.id}`, titulo: 'Medaz', corpo: 'Glicemia muito alta há 2 horas. Meça de novo; se continuar acima de 250 ou houver náusea, vômito ou mal-estar, siga o plano do seu médico.' });
         }
 
         for (const lembrete of dados.lembretes ?? []) {

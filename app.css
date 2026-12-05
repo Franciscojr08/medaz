@@ -72,3 +72,7 @@ input, select, textarea { width: 100%; font: 17px inherit; font-family: inherit;
 .barra button span { font-size: 11px; }
 .barra button.ativa { color: var(--principal); font-weight: 700; }
 .aviso-flutuante { position: fixed; left: 16px; right: 16px; bottom: calc(86px + env(safe-area-inset-bottom)); background: var(--navy); color: #fff; border-radius: 14px; padding: 12px 14px; font-size: 14px; box-shadow: 0 6px 18px rgba(0, 0, 0, .2); }
+.tela-bloqueio { text-align: center; padding-top: 12vh; }
+.cadeado { font-size: 56px; margin: 0; }
+/* Fora da tela, a miniatura do seletor de apps não mostra dados. */
+body.coberto main, body.coberto .barra, body.coberto .aviso-flutuante { visibility: hidden; }

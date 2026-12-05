@@ -2,8 +2,14 @@
  * Página do Medaz no iPhone: pareamento, foto do visor, registros, fila sem
  * internet e consulta do dia. Toda medição sai daqui cifrada (cripto.js); o
  * Apps Script só guarda o envelope e o computador é quem abre.
+ *
+ * O pareamento tem três provas: o QR do computador (com o código de conferência),
+ * o código de acesso que chega ao e-mail da conta Google e o Face ID, que cria o
+ * cofre (cofre.js). Depois, a página abre sempre bloqueada e volta a bloquear com
+ * 1 minuto fora da tela; as chaves só ficam na memória enquanto está aberta.
  */
 import { base64url, chaveDeCifra, chaveHmac, cifrar, codigoDeConferencia, deBase64url, decifrar, lerPacoteDePareamento } from './cripto.js';
+import { abrir, chaveDoCofre, criarChaveDeAcesso, mensagemDoCofre, pedirFaceId, salNovo, selar, suportaChaveDeAcesso } from './cofre.js';
 import * as banco from './armazenamento.js';
 import * as camera from './camera.js';
 import { chamarScript, mensagemDoErro } from './envio.js';
@@ -13,6 +19,8 @@ import * as registros from './registros.js';
 import { FAIXAS, METAS_PADRAO, classificar } from './faixas.js';
 
 const QUADRO_DO_VISOR = { x: 0.1, y: 0.32, largura: 0.8, altura: 0.36 };
+const BLOQUEIO_MS = 60 * 1000; // fora da tela por mais que isso: bloqueia
+const TELAS_SEM_BARRA = ['camera', 'parear', 'codigo', 'faceid', 'bloqueio'];
 const $ = (id) => document.getElementById(id);
 
 const estado = {
@@ -20,6 +28,10 @@ const estado = {
     endereco: null,
     chaveDeCifra: null,
     chaveDeAssinatura: null,
+    cofre: null, // chave do cofre (só na memória, com a página desbloqueada)
+    acesso: null, // { credencial, sal } da chave de acesso (Face ID), sem segredo
+    chavePendente: null, // chave de acesso criada sem o PRF: falta confirmar com o Face ID
+    escondidoEm: null,
     periodos: PERIODOS_PADRAO,
     metas: METAS_PADRAO,
     resumo: null,
@@ -63,9 +75,9 @@ function etiqueta(elemento, faixa) {
 
 function mostrar(nome) {
     document.querySelectorAll('.tela').forEach((tela) => { tela.hidden = tela.id !== `tela-${nome}`; });
-    const pareado = estado.canal !== null;
-    $('barra').hidden = !pareado || nome === 'camera' || nome === 'parear';
-    $('selo-pareado').hidden = !pareado;
+    const aberto = estado.cofre !== null;
+    $('barra').hidden = !aberto || TELAS_SEM_BARRA.includes(nome);
+    $('selo-pareado').hidden = !aberto;
     document.querySelectorAll('#barra button').forEach((b) => b.classList.toggle('ativa', b.dataset.ir === nome));
 
     if (nome === 'inicio') atualizarInicio();
@@ -78,7 +90,7 @@ function mostrar(nome) {
 
 async function atualizarInicio() {
     // A mais recente deste iPhone (enviada ou ainda na fila), ou a do resumo do computador.
-    const locais = [...await banco.fila.listarEnviados(), ...await banco.fila.listar()]
+    const locais = (await itensLocais())
         .filter((e) => e.tipo === 'medicao' && e.momento)
         .sort((a, b) => b.momento.localeCompare(a.momento));
     const doResumo = estado.resumo?.ultima;
@@ -99,6 +111,90 @@ async function atualizarEstadoDaFila(erro = null) {
         ? mensagemDoErro('canal')
         : pendentes === 0 ? '☁️ Tudo enviado.' : `⏳ ${pendentes} aguardando envio${erro === 'rede' ? ' (sem internet)' : ''}.`;
     $('estado-fila').textContent = texto;
+}
+
+// ---------------------------------------------------------------- cofre --
+
+/** Itens da fila e enviados, com o que a tela mostra (aberto do cofre). */
+async function itensLocais() {
+    const itens = [...await banco.fila.listarEnviados(), ...await banco.fila.listar()];
+
+    return Promise.all(itens.map(async (item) => {
+        try {
+            return { ...item, ...(await abrir(estado.cofre, `item:${item.id}`, item.local)) };
+        } catch {
+            return { ...item, resumo: item.tipo };
+        }
+    }));
+}
+
+async function abrirChaves(cofre) {
+    const chaves = await abrir(cofre, 'chaves', await banco.ler('chaves'));
+    const cifra = deBase64url(chaves.k);
+    const assinatura = deBase64url(chaves.m);
+    try {
+        return { chaveDeCifra: await chaveDeCifra(cifra), chaveDeAssinatura: await chaveHmac(assinatura) };
+    } finally {
+        cifra.fill(0);
+        assinatura.fill(0);
+    }
+}
+
+async function desbloquear() {
+    $('bloqueio-erro').textContent = '';
+    try {
+        const prf = await pedirFaceId({ rpId: location.hostname, credencial: estado.acesso.credencial, sal: deBase64url(estado.acesso.sal) });
+        const cofre = await chaveDoCofre(prf);
+        Object.assign(estado, await abrirChaves(cofre), { cofre });
+    } catch (erro) {
+        $('bloqueio-erro').textContent = mensagemDoCofre(erro);
+        $('botao-desparear-bloqueado').hidden = erro?.codigo !== 'nao_abre';
+
+        return;
+    }
+
+    try {
+        const resumo = await abrir(estado.cofre, 'resumo', await banco.ler('resumo'));
+        if (resumo) aplicarResumo(resumo);
+    } catch {
+        // sem resumo guardado (ou de antes do cofre): vem na próxima busca
+    }
+    mostrar('inicio');
+    enviarFila();
+    buscarResumo().then(() => { if (!$('tela-inicio').hidden) atualizarInicio(); });
+}
+
+/** Tira as chaves e os dados da memória e da tela. */
+function bloquear() {
+    if (estado.cofre === null) return;
+    estado.pararQr?.();
+    camera.desligar($('video'));
+    Object.assign(estado, { cofre: null, chaveDeCifra: null, chaveDeAssinatura: null, resumo: null, periodos: PERIODOS_PADRAO, metas: METAS_PADRAO });
+    for (const id of ['hoje-lista', 'hoje-medias']) $(id).replaceChildren();
+    $('ultima-valor').textContent = '—';
+    $('ultima-faixa').hidden = true;
+    $('medicao-valor').value = '';
+    delete $('medicao-valor').dataset.aberta;
+    $('foto-visor').hidden = true;
+    $('bloqueio-erro').textContent = '';
+    $('botao-desparear-bloqueado').hidden = true;
+    mostrar('bloqueio');
+}
+
+function aoMudarVisibilidade() {
+    if (document.visibilityState === 'hidden') {
+        estado.escondidoEm = Date.now();
+        document.body.classList.add('coberto'); // a miniatura do seletor de apps não mostra dados
+
+        return;
+    }
+    document.body.classList.remove('coberto');
+    if (estado.cofre !== null && estado.escondidoEm !== null && Date.now() - estado.escondidoEm > BLOQUEIO_MS) {
+        bloquear();
+    } else {
+        enviarFila();
+    }
+    estado.escondidoEm = null;
 }
 
 // ------------------------------------------------------------ pareamento --
@@ -140,28 +236,143 @@ function esquecerPacote() {
         estado.pacote.chaveDeAssinatura.fill(0);
     }
     estado.pacote = null;
+    estado.chavePendente = null;
     $('conferencia').hidden = true;
+    for (const id of ['codigo-acesso', 'codigo-erro', 'faceid-erro']) {
+        if ('value' in $(id)) $(id).value = ''; else $(id).textContent = '';
+    }
+    $('botao-ativar-faceid').hidden = false;
+    $('botao-confirmar-faceid').hidden = true;
 }
 
-async function confirmarPareamento() {
+function cancelarPareamento() {
+    esquecerPacote();
+    mostrar('parear');
+    aviso('Pareamento cancelado. Para recomeçar, leia de novo o QR do computador.');
+}
+
+/** Pedido ao Apps Script com a chave de assinatura do QR (antes de existir o cofre). */
+async function chamarComOPacote(acao, dados) {
+    const pacote = estado.pacote;
+    const assinatura = await chaveHmac(pacote.chaveDeAssinatura);
+
+    return chamarScript({ endereco: pacote.endereco, chaveDeAssinatura: assinatura, canal: pacote.canal, acao, dados });
+}
+
+/** Depois da conferência: o Apps Script manda o código de acesso ao e-mail da conta. */
+async function pedirCodigo() {
+    if (!estado.pacote) return;
+    if (!suportaChaveDeAcesso()) {
+        aviso(mensagemDoCofre({ codigo: 'indisponivel' }));
+
+        return;
+    }
+    $('codigo-erro').textContent = '';
+    const resposta = await chamarComOPacote('pedir_codigo', '');
+    if (resposta.ok && resposta.liberado) {
+        mostrar('faceid'); // o código já foi confirmado antes (pareamento retomado)
+
+        return;
+    }
+    if (!resposta.ok) {
+        if (resposta.erro === 'canal') {
+            esquecerPacote();
+            mostrar('parear');
+        }
+        aviso(resposta.erro === 'limite'
+            ? 'Já foram pedidos 3 códigos para este QR. No computador, revogue e pareie de novo.'
+            : mensagemDoErro(resposta.erro));
+
+        return;
+    }
+    $('codigo-email').textContent = resposta.email ?? 'o e-mail da conta Google';
+    $('codigo-acesso').value = '';
+    mostrar('codigo');
+    $('codigo-acesso').focus();
+}
+
+async function confirmarCodigo() {
+    const codigo = $('codigo-acesso').value.replace(/\D/g, '');
+    if (!/^\d{6}$/.test(codigo)) {
+        $('codigo-erro').textContent = 'Digite os 6 números do código.';
+
+        return;
+    }
+    const resposta = await chamarComOPacote('confirmar_codigo', JSON.stringify({ codigo }));
+    if (resposta.ok) {
+        $('codigo-erro').textContent = '';
+        mostrar('faceid');
+
+        return;
+    }
+    if (resposta.erro === 'bloqueado' || resposta.erro === 'canal') {
+        esquecerPacote();
+        mostrar('parear');
+        aviso(mensagemDoErro(resposta.erro));
+
+        return;
+    }
+    $('codigo-erro').textContent = resposta.erro === 'codigo'
+        ? `Código errado. ${resposta.restantes === 1 ? 'Resta 1 tentativa' : `Restam ${resposta.restantes} tentativas`}.`
+        : mensagemDoErro(resposta.erro);
+}
+
+/** Cria a chave de acesso (Face ID). Se o iPhone já devolver o PRF, conclui; senão, pede o Face ID de novo. */
+async function ativarFaceId() {
+    $('faceid-erro').textContent = '';
+    const sal = salNovo();
+    try {
+        const criada = await criarChaveDeAcesso({ rpId: location.hostname, sal });
+        if (criada.prf) {
+            await concluirPareamento(criada.prf, criada.credencial, sal);
+
+            return;
+        }
+        estado.chavePendente = { credencial: criada.credencial, sal };
+        $('botao-ativar-faceid').hidden = true;
+        $('botao-confirmar-faceid').hidden = false;
+    } catch (erro) {
+        $('faceid-erro').textContent = mensagemDoCofre(erro);
+    }
+}
+
+async function confirmarFaceId() {
+    const pendente = estado.chavePendente;
+    if (!pendente) return;
+    $('faceid-erro').textContent = '';
+    try {
+        const prf = await pedirFaceId({ rpId: location.hostname, credencial: pendente.credencial, sal: pendente.sal });
+        await concluirPareamento(prf, pendente.credencial, pendente.sal);
+    } catch (erro) {
+        $('faceid-erro').textContent = mensagemDoCofre(erro);
+    }
+}
+
+/** Guarda as chaves do QR seladas no cofre e manda o envelope de pareamento ao computador. */
+async function concluirPareamento(prf, credencial, sal) {
     const pacote = estado.pacote;
     if (!pacote) return;
 
+    const cofre = await chaveDoCofre(prf);
+    const chaves = await selar(cofre, 'chaves', { k: base64url(pacote.chaveDeCifra), m: base64url(pacote.chaveDeAssinatura) });
     const cifra = await chaveDeCifra(pacote.chaveDeCifra);
     const assinatura = await chaveHmac(pacote.chaveDeAssinatura);
+    const acesso = { credencial, sal: base64url(sal) };
     const codigo = $('codigo-conferencia').textContent;
-    await banco.gravar('chaveDeCifra', cifra);
-    await banco.gravar('chaveDeAssinatura', assinatura);
+
+    await banco.apagarTudo(); // nada de um pareamento anterior fica para trás
+    await banco.gravar('acesso', acesso);
+    await banco.gravar('chaves', chaves);
     await banco.gravar('canal', pacote.canal);
     await banco.gravar('endereco', pacote.endereco);
     await banco.gravar('codigo', codigo);
     await banco.gravar('pareadoEm', Date.now());
     esquecerPacote();
 
-    Object.assign(estado, { canal: pacote.canal, endereco: pacote.endereco, chaveDeCifra: cifra, chaveDeAssinatura: assinatura, revogado: false });
+    Object.assign(estado, { canal: pacote.canal, endereco: pacote.endereco, chaveDeCifra: cifra, chaveDeAssinatura: assinatura, cofre, acesso, revogado: false });
     await enfileirar('pareamento', { confirmado_em: registros.momentoLocal(new Date()), aparelho: 'iPhone' }, { resumo: 'Pareamento' });
     mostrar('inicio');
-    aviso('iPhone pareado. Agora é só fotografar o glicosímetro.');
+    aviso('iPhone pareado e protegido com Face ID. Agora é só fotografar o glicosímetro.');
     enviarFila();
 }
 
@@ -169,19 +380,22 @@ async function confirmarPareamento() {
 
 async function enfileirar(tipo, conteudo, extra = {}) {
     const envelope = await cifrar(estado.chaveDeCifra, estado.canal, tipo, conteudo);
-    await banco.fila.adicionar({ id: JSON.parse(envelope).id, tipo, envelope, criado: Date.now(), ...extra });
+    const id = JSON.parse(envelope).id;
+    // O que a tela mostra (valor, faixa, horário) vai selado no cofre, nunca em texto.
+    await banco.fila.adicionar({ id, tipo, envelope, criado: Date.now(), local: await selar(estado.cofre, `item:${id}`, extra) });
 }
 
 async function enviarFila() {
-    if (estado.enviando || !estado.canal) return;
+    if (estado.enviando || !estado.canal || !estado.chaveDeAssinatura) return;
     estado.enviando = true;
     try {
-        const resultado = await processarFila(banco.fila, (envelope) => chamarScript({
+        // Bloqueou no meio: a fila para como se estivesse sem internet e segue no desbloqueio.
+        const resultado = await processarFila(banco.fila, (envelope) => (estado.chaveDeAssinatura === null ? { ok: false, erro: 'rede' } : chamarScript({
             endereco: estado.endereco, chaveDeAssinatura: estado.chaveDeAssinatura, canal: estado.canal, acao: 'enviar', dados: envelope,
-        }));
+        })));
         estado.revogado = resultado.erro === 'canal';
         if (resultado.erro && resultado.erro !== 'rede') aviso(mensagemDoErro(resultado.erro));
-        if (!resultado.erro) await enviarControles();
+        if (!resultado.erro && estado.chaveDeAssinatura !== null) await enviarControles();
         await atualizarEstadoDaFila(resultado.erro);
     } finally {
         estado.enviando = false;
@@ -190,6 +404,7 @@ async function enviarFila() {
 
 // Sinais para o Apps Script (inscrição, pular lembrete, acompanhar): vão depois dos envelopes.
 async function controlar(acao, dados) {
+    // Controles não levam dado de saúde: endpoint do push, ids de lembrete e horários.
     const controles = (await banco.ler('controles')) ?? [];
     controles.push({ acao, dados, criado: Date.now() });
     await banco.gravar('controles', controles.slice(-50));
@@ -259,21 +474,22 @@ async function sinaisDaMedicao(conteudo, faixa) {
 
     const espera = faixa === 'hipo' || faixa === 'hipo_grave' ? 15 * 60000 : faixa === 'muito_acima' ? 2 * 3600000 : null;
     if (espera !== null && (await banco.ler('vapidInscrito'))) {
-        const acompanhamento = { id: base64url(crypto.getRandomValues(new Uint8Array(12))), tipo: espera < 3600000 ? 'hipo' : 'alto', valor: conteudo.valor, em: Date.now() + espera };
+        // Sem o valor: o service worker lê isto com a página bloqueada e o aviso aparece na tela de bloqueio.
+        const acompanhamento = { id: base64url(crypto.getRandomValues(new Uint8Array(12))), tipo: espera < 3600000 ? 'hipo' : 'alto', em: Date.now() + espera };
         await banco.gravar('acompanhamentos', [acompanhamento]);
         await controlar('acompanhar', { id: acompanhamento.id, em: acompanhamento.em });
     }
 }
 
 async function buscarResumo() {
-    if (!estado.canal) return;
+    if (!estado.canal || !estado.chaveDeCifra) return;
     const resposta = await chamarScript({ endereco: estado.endereco, chaveDeAssinatura: estado.chaveDeAssinatura, canal: estado.canal, acao: 'resumo', dados: '' });
     if (resposta.ok && resposta.envelope) {
         try {
             const aberto = await decifrar(estado.chaveDeCifra, estado.canal, resposta.envelope);
-            if (aberto.tipo === 'resumo') {
+            if (aberto.tipo === 'resumo' && estado.cofre) {
                 aplicarResumo(aberto.conteudo);
-                await banco.gravar('resumo', aberto.conteudo);
+                await banco.gravar('resumo', await selar(estado.cofre, 'resumo', aberto.conteudo));
             }
         } catch {
             // resumo de outro pareamento ou estragado: fica o que já havia
@@ -285,6 +501,9 @@ async function buscarResumo() {
 
 function aplicarResumo(resumo) {
     estado.resumo = resumo;
+    // Para o service worker montar o lembrete com a página bloqueada: só id, período, nome e hora.
+    const lembretes = (resumo?.avisos?.lembretes ?? []).map(({ id, periodo, rotulo, hora }) => ({ id, periodo, rotulo, hora }));
+    banco.gravar('lembretes', lembretes).catch(() => {});
     const vapid = resumo?.avisos?.vapid;
     if (vapid && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
         banco.ler('vapidInscrito').then((inscrito) => { if (inscrito && inscrito !== vapid) inscrever(vapid).catch(() => {}); });
@@ -446,9 +665,8 @@ async function mostrarHoje() {
         for (const item of resumo.hoje ?? []) linha(item.hora, item.rotulo, item.valor, item.faixa);
         $('hoje-origem').textContent = `Do computador, atualizado às ${resumo.gerado_em.slice(11, 16)}.`;
     } else {
-        const enviados = (await banco.fila.listarEnviados()).filter((e) => (e.momento ?? '').startsWith(hoje));
-        const pendentes = (await banco.fila.listar()).filter((e) => (e.momento ?? '').startsWith(hoje));
-        for (const item of [...enviados, ...pendentes].sort((a, b) => (a.momento ?? '').localeCompare(b.momento ?? ''))) {
+        const deHoje = (await itensLocais()).filter((e) => (e.momento ?? '').startsWith(hoje));
+        for (const item of deHoje.sort((a, b) => (a.momento ?? '').localeCompare(b.momento ?? ''))) {
             linha((item.momento ?? '').slice(11, 16), item.resumo ?? item.tipo, item.valor ?? '', item.faixa);
         }
         $('hoje-origem').textContent = 'Só o que saiu deste iPhone hoje. O resumo completo aparece quando o computador publicar.';
@@ -470,9 +688,9 @@ async function mostrarAjustes() {
 async function desparear() {
     if (!window.confirm('Apagar as chaves deste iPhone? O que ainda não foi enviado se perde.')) return;
     await banco.apagarTudo();
-    Object.assign(estado, { canal: null, endereco: null, chaveDeCifra: null, chaveDeAssinatura: null, resumo: null, periodos: PERIODOS_PADRAO, metas: METAS_PADRAO });
+    Object.assign(estado, { canal: null, endereco: null, chaveDeCifra: null, chaveDeAssinatura: null, cofre: null, acesso: null, resumo: null, periodos: PERIODOS_PADRAO, metas: METAS_PADRAO });
     mostrar('parear');
-    aviso('Chaves apagadas. Revogue também no computador.');
+    aviso('Chaves apagadas. Revogue também no computador. A chave de acesso antiga do Medaz pode ser apagada no app Senhas.');
 }
 
 // --------------------------------------------------------------- início --
@@ -492,9 +710,19 @@ async function iniciar() {
         mostrar(botao.dataset.ir);
     }));
     $('botao-ler-qr').addEventListener('click', lerQr);
-    $('botao-confirmar-pareamento').addEventListener('click', confirmarPareamento);
+    $('botao-confirmar-pareamento').addEventListener('click', pedirCodigo);
     $('botao-recusar-pareamento').addEventListener('click', () => { esquecerPacote(); aviso('Pareamento cancelado. Gere um QR novo no computador.'); });
-    $('botao-cancelar-camera').addEventListener('click', () => { estado.pararQr?.(); camera.desligar($('video')); mostrar(estado.canal ? 'inicio' : 'parear'); });
+    $('botao-confirmar-codigo').addEventListener('click', confirmarCodigo);
+    $('codigo-acesso').addEventListener('keydown', (evento) => { if (evento.key === 'Enter') confirmarCodigo(); });
+    $('botao-reenviar-codigo').addEventListener('click', pedirCodigo);
+    $('botao-cancelar-codigo').addEventListener('click', cancelarPareamento);
+    $('botao-ativar-faceid').addEventListener('click', ativarFaceId);
+    $('botao-confirmar-faceid').addEventListener('click', confirmarFaceId);
+    $('botao-cancelar-faceid').addEventListener('click', cancelarPareamento);
+    $('botao-desbloquear').addEventListener('click', desbloquear);
+    $('botao-desparear-bloqueado').addEventListener('click', desparear);
+    $('botao-bloquear').addEventListener('click', bloquear);
+    $('botao-cancelar-camera').addEventListener('click', () => { estado.pararQr?.(); camera.desligar($('video')); mostrar(estado.cofre ? 'inicio' : 'parear'); });
     $('botao-foto').addEventListener('click', fotografar);
     $('botao-tirar').addEventListener('click', tirarFoto);
     $('medicao-valor').addEventListener('input', previaDaFaixa);
@@ -516,21 +744,20 @@ async function iniciar() {
     $('botao-desparear').addEventListener('click', desparear);
     $('botao-ativar-avisos').addEventListener('click', () => ativarAvisos().catch(() => aviso('Não foi possível ligar as notificações agora.')));
     window.addEventListener('online', enviarFila);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') enviarFila(); });
+    document.addEventListener('visibilitychange', aoMudarVisibilidade);
+
+    // Pareamento de antes do Face ID (chaves fora do cofre): apaga e pede um novo.
+    if (await banco.ler('chaveDeCifra') && !(await banco.ler('acesso'))) {
+        await banco.apagarTudo();
+        aviso('O Medaz agora protege este iPhone com Face ID. Pareie de novo com o computador.');
+    }
 
     const canal = await banco.ler('canal');
-    if (canal) {
-        Object.assign(estado, {
-            canal,
-            endereco: await banco.ler('endereco'),
-            chaveDeCifra: await banco.ler('chaveDeCifra'),
-            chaveDeAssinatura: await banco.ler('chaveDeAssinatura'),
-        });
-        const resumo = await banco.ler('resumo');
-        if (resumo) aplicarResumo(resumo);
-        mostrar('inicio');
-        enviarFila();
-        buscarResumo().then(() => { if (!$('tela-inicio').hidden) atualizarInicio(); });
+    const acesso = await banco.ler('acesso');
+    if (canal && acesso) {
+        // O id da chave de acesso já fica na memória: o Face ID sai direto do toque em Desbloquear.
+        Object.assign(estado, { canal, endereco: await banco.ler('endereco'), acesso });
+        mostrar('bloqueio');
     } else {
         mostrar('parear');
     }

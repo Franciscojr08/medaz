@@ -6,8 +6,8 @@
  */
 importScripts('avisos.js');
 
-const VERSAO = 'medaz-a4600e540903';
-const ARQUIVOS = ["./","./app.css","./app.js","./armazenamento.js","./avisos.js","./camera.js","./cripto.js","./envio.js","./faixas.js","./fila.js","./icones/icone-180.png","./icones/icone-192.png","./icones/icone-512.png","./icones/logo.svg","./index.html","./leitor-visor.js","./manifest.webmanifest","./periodos.js","./registros.js","./vendor/jsQR.js"];
+const VERSAO = 'medaz-1de7e171e4ae';
+const ARQUIVOS = ["./","./app.css","./app.js","./armazenamento.js","./avisos.js","./camera.js","./cofre.js","./cripto.js","./envio.js","./faixas.js","./fila.js","./icones/icone-180.png","./icones/icone-192.png","./icones/icone-512.png","./icones/logo.svg","./index.html","./leitor-visor.js","./manifest.webmanifest","./periodos.js","./registros.js","./vendor/jsQR.js"];
 
 self.addEventListener('install', (evento) => {
     evento.waitUntil(caches.open(VERSAO).then((cache) => cache.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
@@ -65,10 +65,11 @@ self.addEventListener('push', (evento) => {
             const b = await banco();
             const agora = Date.now();
             const dia = self.MedazAvisos.diaDe(agora);
-            const resumo = await ler(b, 'resumo');
+            // Só o que fica em texto: a agenda dos lembretes (nomes e horários) e os
+            // acompanhamentos (sem valor). O resumo e as medições estão no cofre (Face ID).
             const acompanhamentos = (await ler(b, 'acompanhamentos')) ?? [];
             resultado = self.MedazAvisos.decidirAvisos(agora, {
-                lembretes: resumo?.avisos?.lembretes ?? [],
+                lembretes: (await ler(b, 'lembretes')) ?? [],
                 pulados: (await ler(b, `pulados:${dia}`)) ?? [],
                 avisados: (await ler(b, 'avisados')) ?? [],
                 acompanhamentos,

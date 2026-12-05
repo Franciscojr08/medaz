@@ -1,8 +1,12 @@
 /*
- * Armazenamento do aparelho (IndexedDB). As chaves do pareamento ficam como
- * CryptoKey NÃO exportável: nem esta página consegue ler os bytes delas de volta.
- * A fila guarda envelopes já cifrados; "enviados" guarda um resumo legível dos
- * últimos envios para a tela Hoje (só neste aparelho).
+ * Armazenamento do aparelho (IndexedDB). As chaves do pareamento, o resumo do
+ * computador e os detalhes de cada item (valor, faixa, horário) ficam SELADOS no
+ * cofre (cofre.js), que só o Face ID abre. Em texto ficam só o que não é dado de
+ * saúde e o service worker precisa com a página bloqueada: canal, endereço do
+ * Apps Script, horários e nomes dos lembretes, controles e o id da chave de acesso.
+ *
+ * A fila guarda o envelope já cifrado para o computador e, em `local`, o selado
+ * com o que a tela mostra; "enviados" guarda só o selado dos últimos envios.
  */
 const BANCO = 'medaz';
 const MAXIMO_DE_ENVIADOS = 100;
@@ -52,7 +56,7 @@ export const fila = {
     listar: () => operar('fila', 'readonly', (l) => l.getAll()),
     remover: (id) => operar('fila', 'readwrite', (l) => l.delete(id)),
     async guardarEnviado(item) {
-        await operar('enviados', 'readwrite', (l) => l.put({ id: item.id, tipo: item.tipo, resumo: item.resumo, momento: item.momento, valor: item.valor, faixa: item.faixa, enviado: item.enviado }));
+        await operar('enviados', 'readwrite', (l) => l.put({ id: item.id, tipo: item.tipo, local: item.local, enviado: item.enviado }));
         const todos = (await operar('enviados', 'readonly', (l) => l.getAll())).sort((a, b) => b.enviado - a.enviado);
         for (const velho of todos.slice(MAXIMO_DE_ENVIADOS)) {
             await operar('enviados', 'readwrite', (l) => l.delete(velho.id));

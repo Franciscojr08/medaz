@@ -11,6 +11,10 @@ export const MENSAGENS = {
     limite: 'Muitos envios nesta hora. O resto vai mais tarde.',
     assinatura: 'O pareamento não confere. Pareie de novo.',
     cheio: 'A caixa postal está cheia: abra o Medaz no computador para buscar o que chegou.',
+    liberacao: 'O pareamento deste iPhone não foi concluído (falta o código de acesso). Pareie de novo.',
+    vencido: 'O código venceu. Toque em Enviar outro código.',
+    bloqueado: 'Código errado muitas vezes: o pareamento foi cancelado. No computador, revogue e pareie de novo.',
+    email: 'O Apps Script não conseguiu mandar o e-mail agora. Tente de novo em alguns minutos.',
 };
 
 export function mensagemDoErro(erro) {

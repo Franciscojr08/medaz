@@ -30,16 +30,50 @@
         <section id="tela-parear" class="tela" hidden>
             <h1>Bem-vindo ao Medaz</h1>
             <p>Para enviar medições ao seu computador, pareie este iPhone. No computador, abra <b>Celular → iPhone</b> e toque em <b>Parear o iPhone</b>.</p>
+            <p class="dica">São três passos, uma vez só: ler o QR, digitar o código que chega ao e-mail da sua conta Google e proteger com Face ID.</p>
             <p id="aviso-instalar" class="aviso" hidden>Antes, adicione esta página à tela de início: toque em <b>Compartilhar</b> e em <b>Adicionar à Tela de Início</b>, e abra o Medaz por lá.</p>
             <button type="button" id="botao-ler-qr" class="botao principal">Ler o QR do computador</button>
             <div id="conferencia" class="cartao" hidden>
                 <p>O código no computador é este?</p>
                 <p id="codigo-conferencia" class="codigo"></p>
                 <div class="linha-botoes">
-                    <button type="button" id="botao-confirmar-pareamento" class="botao principal">Sim, parear</button>
+                    <button type="button" id="botao-confirmar-pareamento" class="botao principal">Sim, continuar</button>
                     <button type="button" id="botao-recusar-pareamento" class="botao">Não</button>
                 </div>
             </div>
+        </section>
+
+        <!-- Código de acesso (e-mail) -->
+        <section id="tela-codigo" class="tela" hidden>
+            <h1>Código de acesso</h1>
+            <p>Enviamos um código de 6 números para <b id="codigo-email">o e-mail da conta Google</b>. Ele vale 10 minutos.</p>
+            <label class="campo"><span>Código</span><input id="codigo-acesso" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" class="entrada-grande"></label>
+            <p id="codigo-erro" class="erro" role="alert"></p>
+            <button type="button" id="botao-confirmar-codigo" class="botao principal">Confirmar</button>
+            <button type="button" id="botao-reenviar-codigo" class="botao">Enviar outro código</button>
+            <button type="button" id="botao-cancelar-codigo" class="botao">Cancelar</button>
+            <p class="dica">Não chegou? Confira o spam. Se não foi você que pediu, revogue o pareamento no computador.</p>
+        </section>
+
+        <!-- Proteger com Face ID -->
+        <section id="tela-faceid" class="tela" hidden>
+            <h1>Proteger com Face ID</h1>
+            <p>O Face ID passa a abrir o Medaz neste iPhone. As chaves do pareamento e as suas medições ficam cifradas aqui e só abrem com o seu rosto (ou com a senha do iPhone).</p>
+            <p class="dica">O iPhone vai perguntar se quer salvar uma chave de acesso do Medaz: confirme.</p>
+            <button type="button" id="botao-ativar-faceid" class="botao principal">Proteger com Face ID</button>
+            <button type="button" id="botao-confirmar-faceid" class="botao principal" hidden>Confirmar com Face ID</button>
+            <p id="faceid-erro" class="erro" role="alert"></p>
+            <button type="button" id="botao-cancelar-faceid" class="botao">Cancelar</button>
+        </section>
+
+        <!-- Bloqueado -->
+        <section id="tela-bloqueio" class="tela tela-bloqueio" hidden>
+            <p class="cadeado" aria-hidden="true">🔒</p>
+            <h1>Medaz bloqueado</h1>
+            <p>Use o Face ID para abrir. Sem ele, as chaves e as medições deste iPhone ficam cifradas.</p>
+            <button type="button" id="botao-desbloquear" class="botao principal">Desbloquear com Face ID</button>
+            <p id="bloqueio-erro" class="erro" role="alert"></p>
+            <button type="button" id="botao-desparear-bloqueado" class="botao perigo" hidden>Desparear este iPhone</button>
         </section>
 
         <!-- Início -->
@@ -158,10 +192,15 @@
                 <p id="avisos-estado">Desligados.</p>
                 <p class="dica">Lembram de medir nos horários dos períodos e avisam 15 minutos depois de uma hipo e 2 horas depois de uma glicemia muito alta, se não houver medição nova. O texto é montado aqui no iPhone; o Google só manda o sinal.</p>
             </div>
+            <div class="cartao">
+                <p class="rotulo">Face ID</p>
+                <p>Ligado. O Medaz bloqueia sozinho depois de 1 minuto fora da tela.</p>
+            </div>
             <button type="button" id="botao-ativar-avisos" class="botao principal">🔔 Ativar lembretes e alertas</button>
+            <button type="button" id="botao-bloquear" class="botao">🔒 Bloquear agora</button>
             <button type="button" id="botao-enviar-agora" class="botao">Enviar agora</button>
             <button type="button" id="botao-desparear" class="botao perigo">Desparear este iPhone</button>
-            <p class="dica">Desparear apaga as chaves deste iPhone. Revogue também no computador (Celular → iPhone).</p>
+            <p class="dica">Desparear apaga as chaves deste iPhone. Revogue também no computador (Celular → iPhone). A chave de acesso do Medaz fica no app Senhas e pode ser apagada lá.</p>
             <p class="dica">As medições saem daqui cifradas e só o seu computador consegue abrir.</p>
         </section>
     </main>
