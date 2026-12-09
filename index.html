@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <!-- Política de segurança: só arquivos desta página e o Apps Script do Google; nada inline, nada de terceiros. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob: mediastream:; connect-src https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+    <meta name="referrer" content="no-referrer">
+    <meta name="theme-color" content="#0d3b45" id="cor-do-tema">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Medaz">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <title>Medaz</title>
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="apple-touch-icon" href="icones/icone-180.png">
+    <link rel="icon" href="icones/icone-192.png">
+    <link rel="stylesheet" href="app.css">
+    <script src="vendor/jsQR.js" defer></script>
+    <script src="app.js" type="module"></script>
+</head>
+<body>
+    <!-- Ícones de traço (sem emojis). Desenho em SVG, sem estilo nem script inline. -->
+    <svg class="sprite" aria-hidden="true" focusable="false">
+        <symbol id="i-teclado" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12.5" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M7.5 14.5h9"/></symbol>
+        <symbol id="i-seringa" viewBox="0 0 24 24"><path d="M17.5 2.5l4 4M19.5 4.5L16 8M15.5 4.5l4 4M17.8 6.2 8.6 15.4a2 2 0 0 1-2.8 0l-1.2-1.2a2 2 0 0 1 0-2.8l9.2-9.2M5.2 18.8 2.5 21.5M8 9l2 2M10.8 6.2l2 2"/></symbol>
+        <symbol id="i-atividade" viewBox="0 0 24 24"><circle cx="13.5" cy="4" r="2"/><path d="M9 21l2.3-6.2L14 17v4M7 12.2l3-3.7 3.6 1.4 2.2 3.1 3 .5M10 8.5l-1.4 5.7"/></symbol>
+        <symbol id="i-casa" viewBox="0 0 24 24"><path d="M3.5 10.5 12 3.8l8.5 6.7V19a1.5 1.5 0 0 1-1.5 1.5h-4.2v-5.8H9.2v5.8H5A1.5 1.5 0 0 1 3.5 19z"/></symbol>
+        <symbol id="i-calendario" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="16" rx="2.5"/><path d="M8 2.8v3.4M16 2.8v3.4M3.5 9.5h17M8 13.5h3M8 16.8h6"/></symbol>
+        <symbol id="i-ajustes" viewBox="0 0 24 24"><path d="M4 7h9M18 7h2M4 17h3M12 17h8"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="9.5" cy="17" r="2.5"/></symbol>
+        <symbol id="i-faceid" viewBox="0 0 24 24"><path d="M7.5 3H5.5A2.5 2.5 0 0 0 3 5.5v2M16.5 3h2A2.5 2.5 0 0 1 21 5.5v2M7.5 21h-2A2.5 2.5 0 0 1 3 18.5v-2M16.5 21h2a2.5 2.5 0 0 0 2.5-2.5v-2M8.8 8.8v1.6M15.2 8.8v1.6M12.2 8.8v4.6h-1.1M9 16.2c1.8 1.4 4.2 1.4 6 0"/></symbol>
+        <symbol id="i-cadeado" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+        <symbol id="i-nuvem" viewBox="0 0 24 24"><path d="M7.5 18.5A4.5 4.5 0 0 1 7 9.6 6 6 0 0 1 18.6 10.6 4 4 0 0 1 17.5 18.5z"/><path d="M9.5 14l2 2 3.5-3.5"/></symbol>
+        <symbol id="i-relogio-nuvem" viewBox="0 0 24 24"><path d="M7.5 18.5A4.5 4.5 0 0 1 7 9.6 6 6 0 0 1 18.6 10.6 4 4 0 0 1 17.5 18.5z"/><path d="M12 11.5V14l1.8 1.2"/></symbol>
+        <symbol id="i-sino" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.8 1.8H4.2z"/><path d="M10 20.8a2 2 0 0 0 4 0"/></symbol>
+        <symbol id="i-mais" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+        <symbol id="i-menos" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+        <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+        <symbol id="i-relogio" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+        <symbol id="i-nota" viewBox="0 0 24 24"><path d="M5.5 3.5h9l4 4v13h-13z"/><path d="M9 12h6M9 15.8h4"/></symbol>
+        <symbol id="i-computador" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16v4"/></symbol>
+        <symbol id="i-alerta" viewBox="0 0 24 24"><path d="M12 3.5 21 19.5H3z"/><path d="M12 10v4.2M12 17h.01"/></symbol>
+        <symbol id="i-seta-cima" viewBox="0 0 24 24"><path d="M12 19V5.5M6.5 11 12 5.5l5.5 5.5"/></symbol>
+        <symbol id="i-seta-baixo" viewBox="0 0 24 24"><path d="M12 5v13.5M6.5 13 12 18.5l5.5-5.5"/></symbol>
+        <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.5v2.5M20.5 14v6.5H17M14 18.5v2"/></symbol>
+        <symbol id="i-email" viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="m4 7 8 6 8-6"/></symbol>
+        <symbol id="i-enviar" viewBox="0 0 24 24"><path d="M12 19V6M6.5 11.5 12 6l5.5 5.5"/></symbol>
+        <symbol id="i-talher" viewBox="0 0 24 24"><path d="M7 3v8M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 11v10M17 21V3c-2.2 1.2-3.5 3.6-3.5 6.5V14H17"/></symbol>
+        <symbol id="i-sair" viewBox="0 0 24 24"><path d="M14.5 4H19v16h-4.5M10 8l-4 4 4 4M6 12h10"/></symbol>
+    </svg>
+
+    <main>
+        <!-- Sem pareamento -->
+        <section id="tela-parear" class="tela tela-solta" hidden>
+            <div class="boas-vindas">
+                <img src="icones/simbolo.svg" alt="" class="simbolo-medio">
+                <h1>Bem-vindo ao Medaz</h1>
+                <p>Para enviar medições ao seu computador, pareie este iPhone. No computador, abra <b>Celular → iPhone</b> e toque em <b>Parear o iPhone</b>.</p>
+            </div>
+            <ol class="passos">
+                <li><span class="bola bola-verde"><svg class="i"><use href="#i-qr"/></svg></span><span><b>Ler o QR</b> do computador</span></li>
+                <li><span class="bola bola-azul"><svg class="i"><use href="#i-email"/></svg></span><span><b>Digitar o código</b> que chega ao e-mail da sua conta Google</span></li>
+                <li><span class="bola bola-menta"><svg class="i"><use href="#i-faceid"/></svg></span><span><b>Proteger com Face ID</b></span></li>
+            </ol>
+            <p id="aviso-instalar" class="aviso" hidden>Antes, adicione esta página à tela de início: toque em <b>Compartilhar</b> e em <b>Adicionar à Tela de Início</b>, e abra o Medaz por lá.</p>
+            <button type="button" id="botao-ler-qr" class="botao principal"><svg class="i"><use href="#i-qr"/></svg>Ler o QR do computador</button>
+            <div id="conferencia" class="cartao" hidden>
+                <p class="rotulo">O código no computador é este?</p>
+                <p id="codigo-conferencia" class="codigo"></p>
+                <div class="linha-botoes">
+                    <button type="button" id="botao-confirmar-pareamento" class="botao principal">Sim, continuar</button>
+                    <button type="button" id="botao-recusar-pareamento" class="botao">Não</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- Código de acesso (e-mail) -->
+        <section id="tela-codigo" class="tela tela-solta" hidden>
+            <header class="cab"><h1>Código de acesso</h1></header>
+            <div class="cartao">
+                <p>Enviamos um código de 6 números para <b id="codigo-email">o e-mail da conta Google</b>. Ele vale 10 minutos.</p>
+                <label class="campo"><span>Código</span><input id="codigo-acesso" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" class="entrada-codigo"></label>
+                <p id="codigo-erro" class="erro" role="alert"></p>
+            </div>
+            <button type="button" id="botao-confirmar-codigo" class="botao principal">Confirmar</button>
+            <div class="linha-botoes">
+                <button type="button" id="botao-reenviar-codigo" class="botao">Enviar outro código</button>
+                <button type="button" id="botao-cancelar-codigo" class="botao">Cancelar</button>
+            </div>
+            <p class="dica">Não chegou? Confira o spam e a pasta Enviados. Se não foi você que pediu, revogue o pareamento no computador.</p>
+        </section>
+
+        <!-- Proteger com Face ID -->
+        <section id="tela-faceid" class="tela tela-solta" hidden>
+            <header class="cab"><h1>Proteger com Face ID</h1></header>
+            <div class="cartao centro">
+                <span class="bola bola-grande bola-menta"><svg class="i"><use href="#i-faceid"/></svg></span>
+                <p>O Face ID passa a abrir o Medaz neste iPhone. As chaves do pareamento e as suas medições ficam cifradas aqui e só abrem com o seu rosto (ou com a senha do iPhone).</p>
+                <p class="dica">A janela que aparece é do próprio iOS: ele guarda uma chave de acesso do Medaz no app Senhas e pede o Face ID para usá-la. Toque em <b>Continuar</b>. Não é login na App Store nem no iCloud, e nada das suas medições vai para a Apple.</p>
+            </div>
+            <button type="button" id="botao-ativar-faceid" class="botao principal"><svg class="i"><use href="#i-faceid"/></svg>Proteger com Face ID</button>
+            <button type="button" id="botao-confirmar-faceid" class="botao principal" hidden><svg class="i"><use href="#i-faceid"/></svg>Confirmar com Face ID</button>
+            <p id="faceid-erro" class="erro" role="alert"></p>
+            <button type="button" id="botao-cancelar-faceid" class="botao">Cancelar</button>
+        </section>
+
+        <!-- Bloqueado -->
+        <section id="tela-bloqueio" class="tela tela-bloqueio" hidden>
+            <div class="marca-grande">
+                <img src="icones/simbolo-claro.svg" alt="" class="simbolo-grande">
+                <img src="icones/nome-claro.svg" alt="Medaz" class="nome-grande">
+                <span>Você mede, a gente entende.</span>
+            </div>
+            <button type="button" id="botao-desbloquear" class="botao-face" aria-label="Desbloquear com Face ID"><svg class="i"><use href="#i-faceid"/></svg></button>
+            <b class="titulo-bloqueio">Toque para desbloquear</b>
+            <p class="texto-bloqueio">O iPhone mostra uma janela: toque em <b>Continuar</b> e olhe para a tela.</p>
+            <p id="bloqueio-erro" class="erro claro" role="alert"></p>
+            <button type="button" id="botao-desparear-bloqueado" class="botao perigo" hidden>Desparear este iPhone</button>
+        </section>
+
+        <!-- Início -->
+        <section id="tela-inicio" class="tela" hidden>
+            <div class="heroi">
+                <div class="heroi-topo">
+                    <img src="icones/logo-claro.svg" alt="Medaz" class="logo-heroi">
+                    <button type="button" class="redondo claro" data-ir="ajustes" aria-label="Ajustes"><svg class="i"><use href="#i-ajustes"/></svg></button>
+                </div>
+                <p id="saudacao" class="saudacao">Última medição</p>
+                <div class="anel">
+                    <div class="roda">
+                        <svg viewBox="0 0 132 132" aria-hidden="true"><circle cx="66" cy="66" r="56" class="trilho"/><circle id="anel-arco" cx="66" cy="66" r="56" class="arco" stroke-dasharray="0 352"/></svg>
+                        <div class="centro"><b id="ultima-valor">—</b><small>mg/dL</small></div>
+                    </div>
+                    <div class="info">
+                        <span id="ultima-faixa" class="chip" hidden></span>
+                        <p id="ultima-rotulo">Nenhuma medição enviada ainda</p>
+                        <p id="ultima-ritmo" class="ritmo" hidden></p>
+                    </div>
+                </div>
+            </div>
+            <div class="folha">
+                <h2 class="secao">Registrar</h2>
+                <div class="grade">
+                    <button type="button" id="botao-refeicao" class="grande" data-ir="refeicao">
+                        <span class="bola"><svg class="i"><use href="#i-talher"/></svg></span>
+                        <span><b>Refeição</b><small id="sugestao-refeicao">O que comeu, a glicemia e a insulina</small></span>
+                    </button>
+                    <button type="button" class="peq" data-ir="medicao"><span class="bola bola-verde"><svg class="i"><use href="#i-teclado"/></svg></span>Glicemia</button>
+                    <button type="button" class="peq" data-ir="insulina"><span class="bola bola-azul"><svg class="i"><use href="#i-seringa"/></svg></span>Insulina</button>
+                    <button type="button" class="peq" data-ir="atividade"><span class="bola bola-laranja"><svg class="i"><use href="#i-atividade"/></svg></span>Atividade</button>
+                </div>
+                <p id="estado-fila" class="estado" role="status"></p>
+                <div id="inicio-situacao" class="cartao situacao" hidden>
+                    <p id="inicio-basal" hidden></p>
+                    <p id="inicio-exame" hidden></p>
+                    <p id="inicio-canetas" hidden></p>
+                </div>
+                <div id="inicio-marcadores-bloco" hidden>
+                    <h2 class="secao">Como está o dia?</h2>
+                    <div id="inicio-marcadores" class="rolo" role="group" aria-label="Marcadores do dia"></div>
+                    <div id="bloco-marcador-outro" class="cartao" hidden>
+                        <label class="campo"><span>O que houve de diferente</span><input id="marcador-outro" type="text" maxlength="200"></label>
+                        <button type="button" id="botao-marcar-outro" class="botao">Marcar</button>
+                    </div>
+                    <p class="dica">Marque o que pode explicar uma glicemia fora do comum. Toque de novo para desmarcar.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Câmera (só para o QR do pareamento) -->
+        <section id="tela-camera" class="tela tela-solta tela-camera" hidden>
+            <header class="cab"><h1>QR do computador</h1><button type="button" id="botao-cancelar-camera" class="redondo" aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button></header>
+            <div class="moldura-video">
+                <video id="video" muted playsinline></video>
+            </div>
+            <p class="dica centro">Aponte para o QR na tela do computador.</p>
+        </section>
+
+        <!-- Medição -->
+        <section id="tela-medicao" class="tela tela-solta com-rodape" hidden>
+            <header class="cab"><h1>Nova glicemia</h1><button type="button" data-ir="inicio" class="redondo" aria-label="Cancelar"><svg class="i"><use href="#i-x"/></svg></button></header>
+            <div class="cartao">
+                <div class="passo">
+                    <button type="button" id="botao-menos" class="menos" aria-label="Diminuir 1"><svg class="i"><use href="#i-menos"/></svg></button>
+                    <label class="valor"><span class="sr">Glicemia (mg/dL)</span><input id="medicao-valor" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" placeholder="—"><small>mg/dL</small></label>
+                    <button type="button" id="botao-mais" class="menos" aria-label="Aumentar 1"><svg class="i"><use href="#i-mais"/></svg></button>
+                </div>
+                <p class="centro"><span id="medicao-faixa" class="chip" hidden></span></p>
+            </div>
+            <div id="bloco-tratamento" class="cartao" hidden>
+                <p class="rotulo-campo">O que tomou para tratar? (opcional)</p>
+                <div id="medicao-atalhos" class="rolo" aria-label="Atalhos do tratamento"></div>
+                <label class="campo"><span>Tratamento</span><input id="medicao-tratamento" type="text" maxlength="200" placeholder="Ex.: suco de laranja"></label>
+                <p class="dica">Trate a hipo (ex.: 15 g de carboidrato de ação rápida) e meça de novo em 15 minutos.</p>
+            </div>
+            <p class="rotulo-campo">Período</p>
+            <div id="medicao-periodos" class="rolo" role="radiogroup" aria-label="Período"></div>
+            <div class="quando">
+                <label class="campo-quando"><svg class="i"><use href="#i-calendario"/></svg><span id="medicao-data-texto">Hoje</span><input id="medicao-data" type="date" aria-label="Data"></label>
+                <label class="campo-quando"><svg class="i"><use href="#i-relogio"/></svg><span id="medicao-hora-texto">--:--</span><input id="medicao-hora" type="time" aria-label="Hora"></label>
+            </div>
+            <div class="opcionais">
+                <button type="button" id="abrir-dose" class="opcional" aria-expanded="false"><svg class="i"><use href="#i-mais"/></svg>Insulina</button>
+                <button type="button" id="abrir-nota" class="opcional" aria-expanded="false"><svg class="i"><use href="#i-mais"/></svg>Nota</button>
+            </div>
+            <div id="bloco-dose" class="cartao" hidden>
+                <p class="rotulo-campo">Insulina aplicada agora</p>
+                <div id="medicao-insulina-tipo" class="segmentos" role="radiogroup" aria-label="Tipo de insulina"></div>
+                <div id="medicao-insulina-finalidade" class="segmentos" role="radiogroup" aria-label="Finalidade da rápida"></div>
+                <label class="campo"><span>Unidades</span><input id="medicao-insulina-unidades" type="text" inputmode="decimal" placeholder="Ex.: 6"></label>
+                <p class="rotulo-campo">Local (opcional)</p>
+                <div id="medicao-insulina-local" class="rolo" role="radiogroup" aria-label="Local da aplicação"></div>
+                <p class="dica">O Medaz só registra a dose que você aplicou.</p>
+            </div>
+            <div id="bloco-nota" class="cartao" hidden>
+                <label class="campo"><span>Observação</span><textarea id="medicao-observacao" maxlength="500" rows="2"></textarea></label>
+            </div>
+            <p id="medicao-erro" class="erro" role="alert"></p>
+            <div class="rodape-fixo"><button type="button" id="botao-enviar-medicao" class="botao principal"><svg class="i"><use href="#i-cadeado"/></svg>Enviar</button></div>
+        </section>
+
+        <!-- Refeição: o que comeu, a glicemia antes e a insulina, num lugar só (nada obrigatório) -->
+        <section id="tela-refeicao" class="tela tela-solta com-rodape" hidden>
+            <header class="cab"><h1>Refeição</h1><button type="button" data-ir="inicio" class="redondo" aria-label="Cancelar"><svg class="i"><use href="#i-x"/></svg></button></header>
+            <div id="refeicao-tipo" class="segmentos" role="radiogroup" aria-label="Refeição"></div>
+            <div class="quando">
+                <label class="campo-quando"><svg class="i"><use href="#i-calendario"/></svg><span id="refeicao-data-texto">Hoje</span><input id="refeicao-data" type="date" aria-label="Data"></label>
+                <label class="campo-quando"><svg class="i"><use href="#i-relogio"/></svg><span id="refeicao-hora-texto">--:--</span><input id="refeicao-hora" type="time" aria-label="Começou a comer"></label>
+            </div>
+            <p id="refeicao-espera" class="dica centro" role="status" hidden></p>
+            <div class="cartao">
+                <label class="campo"><span>O que comeu</span><textarea id="refeicao-descricao" maxlength="500" rows="2" placeholder="Ex.: cuscuz com galinha e café"></textarea></label>
+                <div id="refeicao-costume" class="rolo" aria-label="Refeições de costume"></div>
+                <p class="dica">Sem quantidade. Nada aqui é obrigatório: preencha o que tiver.</p>
+            </div>
+            <div class="cartao">
+                <p class="rotulo-campo">Glicemia antes</p>
+                <div class="passo">
+                    <span></span>
+                    <label class="valor"><span class="sr">Glicemia antes (mg/dL)</span><input id="refeicao-glicemia" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" placeholder="—"><small>mg/dL</small></label>
+                    <span></span>
+                </div>
+                <p class="centro"><span id="refeicao-faixa" class="chip" hidden></span></p>
+            </div>
+            <div id="bloco-tratamento-refeicao" class="cartao" hidden>
+                <p class="rotulo-campo">Hipoglicemia antes de comer. O que tomou para tratar? (opcional)</p>
+                <div id="refeicao-atalhos" class="rolo" aria-label="Atalhos do tratamento"></div>
+                <label class="campo"><span>Tratamento</span><input id="refeicao-tratamento" type="text" maxlength="200" placeholder="Ex.: suco de laranja"></label>
+                <p class="dica">Trate a hipo (ex.: 15 g de carboidrato de ação rápida) e meça de novo em 15 minutos.</p>
+            </div>
+            <div class="cartao">
+                <p class="rotulo-campo">Insulina rápida</p>
+                <label class="campo"><span>Unidades</span><input id="refeicao-unidades" type="text" inputmode="decimal" placeholder="Ex.: 4"></label>
+                <div id="refeicao-momento" class="segmentos" role="radiogroup" aria-label="Quando aplicou"></div>
+                <div id="refeicao-correcao" class="segmentos" role="radiogroup" aria-label="Correção junto"></div>
+                <p class="rotulo-campo">Local (opcional)</p>
+                <div id="refeicao-local" class="rolo" role="radiogroup" aria-label="Local da aplicação"></div>
+                <p class="dica">O Medaz só registra a dose que você aplicou. Ele não calcula dose.</p>
+            </div>
+            <div class="opcionais">
+                <button type="button" id="abrir-nota-refeicao" class="opcional" aria-expanded="false"><svg class="i"><use href="#i-mais"/></svg>Nota</button>
+            </div>
+            <div id="bloco-nota-refeicao" class="cartao" hidden>
+                <label class="campo"><span>Observação</span><textarea id="refeicao-observacao" maxlength="500" rows="2"></textarea></label>
+            </div>
+            <p id="refeicao-erro" class="erro" role="alert"></p>
+            <div class="rodape-fixo"><button type="button" id="botao-enviar-refeicao" class="botao principal"><svg class="i"><use href="#i-cadeado"/></svg>Enviar</button></div>
+        </section>
+
+        <!-- Insulina -->
+        <section id="tela-insulina" class="tela tela-solta com-rodape" hidden>
+            <header class="cab"><h1>Insulina</h1><button type="button" data-ir="inicio" class="redondo" aria-label="Cancelar"><svg class="i"><use href="#i-x"/></svg></button></header>
+            <div class="cartao">
+                <div id="insulina-tipo" class="segmentos" role="radiogroup" aria-label="Tipo de insulina"></div>
+                <div id="insulina-finalidade" class="segmentos" role="radiogroup" aria-label="Finalidade da rápida"></div>
+                <div class="passo">
+                    <span></span>
+                    <label class="valor"><span class="sr">Unidades</span><input id="insulina-unidades" type="text" inputmode="decimal" placeholder="—"><small>unidades</small></label>
+                    <span></span>
+                </div>
+                <p class="dica centro">O Medaz só registra a dose que você aplicou. Ele não calcula dose.</p>
+            </div>
+            <p class="rotulo-campo">Período</p>
+            <div id="insulina-periodos" class="rolo" role="radiogroup" aria-label="Período"></div>
+            <div class="quando">
+                <label class="campo-quando"><svg class="i"><use href="#i-calendario"/></svg><span id="insulina-data-texto">Hoje</span><input id="insulina-data" type="date" aria-label="Data"></label>
+                <label class="campo-quando"><svg class="i"><use href="#i-relogio"/></svg><span id="insulina-hora-texto">--:--</span><input id="insulina-hora" type="time" aria-label="Hora"></label>
+            </div>
+            <p class="rotulo-campo">Local (opcional)</p>
+            <div id="insulina-local" class="rolo" role="radiogroup" aria-label="Local da aplicação"></div>
+            <label class="campo"><span>Nome da insulina (opcional)</span><input id="insulina-nome" type="text" maxlength="60"></label>
+            <div id="insulina-repetida" class="cartao repetida" role="alert" hidden>
+                <p id="insulina-repetida-texto"></p>
+                <p class="dica">Se aplicou duas vezes, siga a orientação do seu médico para esse caso.</p>
+                <div class="botoes-repetida">
+                    <button type="button" id="botao-repetida-sim" class="botao principal">Registrar mesmo assim</button>
+                    <button type="button" id="botao-repetida-nao" class="botao">Não registrar</button>
+                </div>
+            </div>
+            <p id="insulina-erro" class="erro" role="alert"></p>
+            <div class="rodape-fixo"><button type="button" id="botao-enviar-insulina" class="botao principal"><svg class="i"><use href="#i-cadeado"/></svg>Enviar</button></div>
+        </section>
+
+        <!-- Atividade -->
+        <section id="tela-atividade" class="tela tela-solta com-rodape" hidden>
+            <header class="cab"><h1>Atividade física</h1><button type="button" data-ir="inicio" class="redondo" aria-label="Cancelar"><svg class="i"><use href="#i-x"/></svg></button></header>
+            <p class="rotulo-campo">Tipo</p>
+            <div id="atividade-tipo" class="rolo" role="radiogroup" aria-label="Tipo de atividade"></div>
+            <div class="cartao">
+                <div class="passo">
+                    <button type="button" id="duracao-menos" class="menos" aria-label="Menos 5 minutos"><svg class="i"><use href="#i-menos"/></svg></button>
+                    <label class="valor"><span class="sr">Duração (min)</span><input id="atividade-duracao" type="text" inputmode="numeric" value="30"><small>minutos</small></label>
+                    <button type="button" id="duracao-mais" class="menos" aria-label="Mais 5 minutos"><svg class="i"><use href="#i-mais"/></svg></button>
+                </div>
+            </div>
+            <p class="rotulo-campo">Intensidade</p>
+            <div id="atividade-intensidade" class="segmentos" role="radiogroup" aria-label="Intensidade"></div>
+            <div class="quando">
+                <label class="campo-quando"><svg class="i"><use href="#i-calendario"/></svg><span id="atividade-data-texto">Hoje</span><input id="atividade-data" type="date" aria-label="Data"></label>
+                <label class="campo-quando"><svg class="i"><use href="#i-relogio"/></svg><span id="atividade-hora-texto">--:--</span><input id="atividade-hora" type="time" aria-label="Início"></label>
+            </div>
+            <p id="atividade-erro" class="erro" role="alert"></p>
+            <div class="rodape-fixo"><button type="button" id="botao-enviar-atividade" class="botao principal"><svg class="i"><use href="#i-cadeado"/></svg>Enviar</button></div>
+        </section>
+
+        <!-- Hoje -->
+        <section id="tela-hoje" class="tela tela-solta" hidden>
+            <header class="cab"><h1>Hoje</h1><span id="hoje-data" class="data-cab"></span></header>
+            <div id="hoje-grafico" class="cartao grafico" hidden></div>
+            <div id="hoje-medias" class="numeros"></div>
+            <ul id="hoje-lista" class="cartao lista"></ul>
+            <p id="hoje-origem" class="dica centro"></p>
+        </section>
+
+        <!-- Ajustes -->
+        <section id="tela-ajustes" class="tela tela-solta" hidden>
+            <header class="cab"><h1>Ajustes</h1><button type="button" data-ir="inicio" class="redondo" aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button></header>
+            <div class="cartao">
+                <div class="aj"><span class="bola bola-verde"><svg class="i"><use href="#i-computador"/></svg></span>
+                    <span class="txt"><b id="conexao-titulo">Conectado ao computador</b><span id="conexao-texto"></span></span></div>
+                <button type="button" id="botao-enviar-agora" class="botao-sec" hidden><svg class="i"><use href="#i-enviar"/></svg>Enviar agora</button>
+            </div>
+            <div class="cartao">
+                <div class="aj"><span class="bola bola-vermelha"><svg class="i"><use href="#i-sino"/></svg></span>
+                    <span class="txt"><b>Lembretes e alertas</b><span>Nos horários de medir, 2 h depois da medição antes da refeição e depois de hipo ou glicemia muito alta. O texto é montado aqui; o Google só manda o sinal.</span></span>
+                    <span id="avisos-estado" class="selo">Desligados</span></div>
+                <button type="button" id="botao-ativar-avisos" class="botao-sec"><svg class="i"><use href="#i-sino"/></svg>Ativar lembretes e alertas</button>
+            </div>
+            <div class="cartao">
+                <div class="aj"><span class="bola bola-menta"><svg class="i"><use href="#i-faceid"/></svg></span>
+                    <span class="txt"><b>Face ID</b><span>Bloqueia sozinho depois de 1 minuto fora da tela.</span></span>
+                    <span class="selo ligado">Ligado</span></div>
+                <button type="button" id="botao-bloquear" class="botao-sec"><svg class="i"><use href="#i-cadeado"/></svg>Bloquear agora</button>
+            </div>
+            <button type="button" id="botao-desparear" class="link-perigo"><svg class="i"><use href="#i-sair"/></svg>Desconectar este iPhone</button>
+            <p class="dica centro">Desconectar apaga as chaves deste iPhone; revogue também no computador. As medições saem daqui cifradas e só o seu computador consegue abrir.</p>
+        </section>
+    </main>
+
+    <div id="aviso-flutuante" class="aviso-flutuante" role="status" hidden></div>
+
+    <nav id="barra" class="barra" hidden>
+        <button type="button" data-ir="inicio" class="ativa"><svg class="i"><use href="#i-casa"/></svg><span>Início</span></button>
+        <button type="button" data-ir="medicao" class="fab" aria-label="Nova glicemia"><svg class="i"><use href="#i-mais"/></svg></button>
+        <button type="button" data-ir="hoje"><svg class="i"><use href="#i-calendario"/></svg><span>Hoje</span></button>
+    </nav>
+</body>
+</html>
