@@ -48,7 +48,7 @@ const estado = {
     acompanhamentos: [], // os "2 h depois" agendados (para a sugestão de período)
     medicao: { periodo: null, escolhido: false, sugerido: null, tipo: 'rapida', local: null },
     // insulinaEm: o lançamento, quando a espera do costume andou o começo da refeição (etapa 16).
-    refeicao: { tipo: 'almoco', escolhido: false, momento: 'antes', correcao: 'nao', insulinaEm: null, horaTocada: false, local: null },
+    refeicao: { tipo: 'almoco', escolhido: false, momento: 'antes', correcao: 'nao', insulinaEm: null, horaTocada: false, local: null, candidatas: [], ultima: null, ultimaTocada: false },
     insulina: { periodo: null, sugerido: null, tipo: 'rapida', finalidade: 'refeicao', local: null },
     marcadosHoje: new Set(), // os marcadores do dia já marcados (resumo do computador + o que saiu daqui)
     atividade: { tipo: 'caminhada', intensidade: 'moderada' },
@@ -887,11 +887,43 @@ function abrirRefeicao() {
     for (const id of ['refeicao-descricao', 'refeicao-glicemia', 'refeicao-unidades', 'refeicao-observacao']) $(id).value = '';
     $('refeicao-erro').textContent = '';
     abrirOpcional($('abrir-nota-refeicao'), $('bloco-nota-refeicao'), false);
-    estado.refeicao = { tipo: sugerirRefeicao(new Date(), estado.periodos), escolhido: false, momento: 'antes', correcao: 'nao', insulinaEm: null, horaTocada: false, local: null };
+    estado.refeicao = { tipo: sugerirRefeicao(new Date(), estado.periodos), escolhido: false, momento: 'antes', correcao: 'nao', insulinaEm: null, horaTocada: false, local: null, candidatas: [], ultima: null, ultimaTocada: false };
     $('refeicao-espera').hidden = true;
     desenharRefeicao();
     desenharCostume();
     previaDaRefeicao();
+    candidatasDaUltima().then((lista) => {
+        estado.refeicao.candidatas = lista;
+        desenharUltima();
+    });
+}
+
+/**
+ * As glicemias que podem valer como "antes" (etapa 19): as deste iPhone (enviadas ou na
+ * fila, com a hora da glicemia) e a última do resumo do computador.
+ */
+async function candidatasDaUltima() {
+    const locais = (await itensLocais())
+        .filter((e) => (e.tipo === 'medicao' || e.tipo === 'refeicao') && e.momento && Number.isFinite(Number(e.valor)))
+        .map((e) => ({ medido_em: e.momento, valor: Number(e.valor), rotulo: e.resumo }));
+    const doResumo = estado.resumo?.ultima;
+
+    return doResumo?.medido_em ? [...locais, { medido_em: doResumo.medido_em, valor: Number(doResumo.valor), rotulo: doResumo.rotulo }] : locais;
+}
+
+/**
+ * "Considerar a última glicemia": aparece sem glicemia digitada e com uma medição de até
+ * 30 min antes do começo; até 15 min, vem marcada (até a pessoa mexer).
+ */
+function desenharUltima() {
+    const r = estado.refeicao;
+    const caixa = $('refeicao-ultima');
+    r.ultima = $('refeicao-glicemia').value.trim() === '' ? registros.ultimaGlicemia(r.candidatas, momentoDoFormulario('refeicao')) : null;
+    caixa.hidden = !r.ultima;
+    if (!r.ultima) return;
+    const quando = r.ultima.minutos === 0 ? 'na hora de comer' : `${r.ultima.minutos} min antes de comer`;
+    $('refeicao-ultima-texto').textContent = `${r.ultima.valor} mg/dL às ${r.ultima.medido_em.slice(11, 16)} (${quando})`;
+    if (!r.ultimaTocada) $('refeicao-usar-ultima').checked = r.ultima.marcada;
 }
 
 function desenharRefeicao() {
@@ -951,6 +983,7 @@ function aplicarEspera() {
         $('refeicao-espera').hidden = true;
     }
     mostrarQuando('refeicao');
+    desenharUltima();
 }
 
 /** A pessoa mexeu no horário: a espera não mexe mais nele. */
@@ -969,6 +1002,7 @@ function previaDaRefeicao() {
         $('refeicao-faixa').hidden = true;
     }
     mostrarTratamento($('bloco-tratamento-refeicao'), texto);
+    desenharUltima();
 }
 
 async function enviarRefeicao() {
@@ -988,6 +1022,7 @@ async function enviarRefeicao() {
         tratamento: $('refeicao-tratamento').value,
         hipo: estado.metas.hipo,
         observacao: $('refeicao-observacao').value,
+        glicemiaAnterior: estado.refeicao.ultima && $('refeicao-usar-ultima').checked ? estado.refeicao.ultima : undefined,
     });
     if (!r.ok) {
         $('refeicao-erro').textContent = Object.values(r.erros).join(' ');
@@ -1332,7 +1367,8 @@ async function iniciar() {
         previaDaRefeicao();
     });
     $('abrir-nota-refeicao').addEventListener('click', () => abrirOpcional($('abrir-nota-refeicao'), $('bloco-nota-refeicao'), $('bloco-nota-refeicao').hidden));
-    for (const campo of ['refeicao-data', 'refeicao-hora']) $(campo).addEventListener('change', pararEspera);
+    for (const campo of ['refeicao-data', 'refeicao-hora']) $(campo).addEventListener('change', () => { pararEspera(); desenharUltima(); });
+    $('refeicao-usar-ultima').addEventListener('change', () => { estado.refeicao.ultimaTocada = true; });
     $('refeicao-unidades').addEventListener('input', aplicarEspera);
     $('refeicao-hora').addEventListener('change', () => {
         if (estado.refeicao.escolhido || !/^\d{2}:\d{2}$/.test($('refeicao-hora').value)) return;

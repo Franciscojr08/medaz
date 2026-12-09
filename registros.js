@@ -21,6 +21,12 @@ export const CORRECAO_DA_REFEICAO = { nao: 'Só a refeição', sim: 'Com correç
  * igual ao TratamentoService::ESPERA_MAXIMA do PC). A refeição pode ficar esse tanto à frente.
  */
 export const ESPERA_MAXIMA = 60;
+/**
+ * A última glicemia vale como "antes" da refeição se for de até 30 min antes de começar a
+ * comer; até 15 min, a opção já vem marcada (etapa 19, igual ao RefeicaoService do PC).
+ */
+export const ULTIMA_GLICEMIA_MINUTOS = 30;
+export const ULTIMA_GLICEMIA_MARCADA = 15;
 /** Local da aplicação (etapa 17), igual ao LocalAplicacao do PC: região e lado. */
 export const LOCAIS_DE_APLICACAO = {
     abdome_esquerdo: 'Abdome esquerdo', abdome_direito: 'Abdome direito',
@@ -269,7 +275,35 @@ export function comecoDaRefeicao(lancamento, espera) {
  * refeição); a refeição pode ficar até 60 minutos à frente, lançada antes de comer
  * (etapa 16). `correcao` (1.3.1): a rápida levou a correção junto, numa injeção só.
  */
-export function refeicao({ momento, tipo, descricao, glicemia: valor, unidades, insulinaMomento, nome, correcao, aplicadoEm, local, tratamento, hipo, observacao: obs }, agora = new Date()) {
+/** "Y-m-d H:i" → minutos desde 1970 no horário do aparelho (null se não for uma data). */
+function emMinutos(texto) {
+    const p = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(texto ?? '');
+
+    return p ? new Date(+p[1], +p[2] - 1, +p[3], +p[4], +p[5]).getTime() / 60000 : null;
+}
+
+/**
+ * A última glicemia que pode valer como "antes" de uma refeição começada em `comidoEm`
+ * (etapa 19): a mais recente de até 30 min antes, nunca depois. `candidatas` são
+ * `{ medido_em: "Y-m-d H:i", valor, rotulo }`. Devolve a escolhida com os `minutos` antes
+ * de comer e se a opção vem `marcada`, ou null.
+ */
+export function ultimaGlicemia(candidatas, comidoEm) {
+    const fim = emMinutos(comidoEm);
+    if (fim === null) return null;
+    let melhor = null;
+    for (const c of candidatas ?? []) {
+        const em = emMinutos(c?.medido_em);
+        const valor = Number(c?.valor);
+        if (em === null || !Number.isInteger(valor) || em > fim || fim - em > ULTIMA_GLICEMIA_MINUTOS) continue;
+        if (!melhor || c.medido_em > melhor.medido_em) melhor = { ...c, valor, minutos: Math.round(fim - em) };
+    }
+    if (melhor) melhor.marcada = melhor.minutos <= ULTIMA_GLICEMIA_MARCADA;
+
+    return melhor;
+}
+
+export function refeicao({ momento, tipo, descricao, glicemia: valor, unidades, insulinaMomento, nome, correcao, aplicadoEm, local, tratamento, hipo, observacao: obs, glicemiaAnterior }, agora = new Date()) {
     const erros = {};
     const erroMomento = conferirMomento(momento, agora, ESPERA_MAXIMA + 5);
     if (erroMomento) erros.momento = erroMomento;
@@ -292,7 +326,11 @@ export function refeicao({ momento, tipo, descricao, glicemia: valor, unidades, 
     if (o.erro) erros.observacao = o.erro;
     const l = temDose ? localDaDose(local, erros) : undefined;
     const t = tratamentoDaHipo(tratamento, g, hipo, erros);
-    if (!erros.descricao && !d && !temGlicemia && !temDose) {
+    // A última glicemia considerada (etapa 19): só sem glicemia digitada e dentro da janela.
+    const anterior = glicemiaAnterior ? ultimaGlicemia([glicemiaAnterior], momento) : null;
+    if (glicemiaAnterior && temGlicemia) erros.glicemia = 'Use a glicemia digitada ou a última medida, não as duas.';
+    else if (glicemiaAnterior && !anterior && !erroMomento) erros.glicemia = `Só vale a glicemia de até ${ULTIMA_GLICEMIA_MINUTOS} minutos antes de começar a comer.`;
+    if (!erros.descricao && !d && !temGlicemia && !temDose && !anterior) {
         erros.descricao = 'Informe pelo menos uma coisa: o que comeu, a glicemia antes ou a insulina rápida.';
     }
 
@@ -309,5 +347,6 @@ export function refeicao({ momento, tipo, descricao, glicemia: valor, unidades, 
         local: l,
         tratamento: t,
         observacao: o.valor,
+        glicemia_anterior: anterior && !temGlicemia ? { medido_em: anterior.medido_em, valor: anterior.valor } : undefined,
     });
 }
