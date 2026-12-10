@@ -1489,7 +1489,7 @@ function desenharMonitor() {
     lista.replaceChildren();
     const vistos = new Set();
     const eventos = [...m.alertas.map((a) => a.conteudo), ...(m.resumo?.ultima ? [m.resumo.ultima] : [])]
-        .filter((c) => c && typeof c.em === 'string')
+        .filter((c) => c && typeof c.em === 'string' && c.motivo !== 'teste')
         .sort((a, b) => b.em.localeCompare(a.em));
     for (const c of eventos) {
         if (vistos.has(c.em) || vistos.size >= 5) continue;
@@ -1497,8 +1497,12 @@ function desenharMonitor() {
         linhaDoDia(lista, { hora: regras.quando(c.em, agora), rotulo: c.rotulo || 'Medição', valor: c.valor ?? null, faixa: c.faixa ?? null });
     }
     if (!lista.children.length) lista.append(elemento('li', 'vazio', 'Nenhuma medição ainda.'));
+    // O alerta de teste (1.9.1) não muda o estado: só confirma que chegou.
+    const teste = m.alertas.map((a) => a.conteudo).filter((c) => c?.motivo === 'teste' && typeof c.em === 'string')
+        .sort((a, b) => b.em.localeCompare(a.em))[0];
+    const doTeste = teste && agora - regras.ms(teste.em) < 24 * 3600 * 1000 ? ` Alerta de teste recebido ${regras.quando(teste.em, agora)}.` : '';
     $('monitor-origem').textContent = m.atualizadoEm
-        ? `Atualizado ${tempoDesde(m.atualizadoEm)}. Chega cifrado e só abre neste iPhone.`
+        ? `Atualizado ${tempoDesde(m.atualizadoEm)}.${doTeste} Chega cifrado e só abre neste iPhone.`
         : 'Buscando o que há de novo…';
 }
 

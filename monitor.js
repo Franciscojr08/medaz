@@ -8,6 +8,8 @@
  *   App\Support\AlertaDoMonitor no PHP (casos em tests/Fixtures/monitor-alertas.json).
  * - estadoDoMonitor: o que a tela "Agora" mostra (hipo, muito alta, saiu, tudo ok, sem medição).
  * - avisoDoMonitor: o texto da notificação, a partir dos alertas que chegaram.
+ * - O alerta de teste (motivo "teste", botão Enviar teste no PC, 1.9.1) notifica e não entra
+ *   na tela Agora nem nas últimas medições.
  * - assinar, decifrar e buscar: a mesma conta de cripto.js (pedido HMAC e envelope AES-GCM),
  *   em script clássico, para o service worker falar com o Apps Script.
  */
@@ -106,7 +108,7 @@
      * computador, o que for mais recente.
      */
     function ultimoEvento(resumo, alertas) {
-        const eventos = (alertas ?? []).map((a) => a.conteudo).filter((c) => c && typeof c.em === 'string');
+        const eventos = (alertas ?? []).map((a) => a.conteudo).filter((c) => c && typeof c.em === 'string' && c.motivo !== 'teste');
         if (resumo?.ultima?.em) {
             const u = resumo.ultima;
             let motivo = 'medicao';
@@ -194,9 +196,12 @@
 
         const novo = novos.sort((a, b) => a.conteudo.em.localeCompare(b.conteudo.em)).at(-1);
         if (novo) {
-            if (!mostrarValor) return { aviso: discreto, avisados: guardar };
+            if (!mostrarValor && novo.conteudo.motivo !== 'teste') return { aviso: discreto, avisados: guardar };
             const c = novo.conteudo;
             const hora = horaDe(c.em);
+            if (c.motivo === 'teste') {
+                return { aviso: { tag: 'medaz-monitor', titulo: 'Teste do Medaz', corpo: `Os alertas de ${quem} chegam neste iPhone. Nada aconteceu: é só um teste.` }, avisados: guardar };
+            }
             if (c.motivo === 'hipo' && c.antes) {
                 return { aviso: { tag: 'medaz-monitor', titulo: `${quem} ainda em hipo: ${c.valor} mg/dL`, corpo: `${hora}; antes, ${c.antes.valor} às ${horaDe(c.antes.em)}. Toque para ver o que fazer.` }, avisados: guardar };
             }
