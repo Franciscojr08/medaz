@@ -14,6 +14,11 @@
  * glicemia antes e a insulina num envelope só. Na etapa 17 vieram o tratamento da
  * hipo, o local da aplicação, a pergunta da basal repetida e os marcadores do dia. Na
  * etapa 20, o nome das insulinas vem preenchido e as canetas abertas se lançam daqui.
+ *
+ * Etapa 22: a hipo pergunta se sentiu os sintomas e se precisou de ajuda (nível 3), há a hipo
+ * com ajuda sem medição e o Monitor: o iPhone de quem acompanha lê o QR do Monitor e só
+ * recebe os alertas (regras em monitor.js, script clássico que o service worker também usa).
+ * Aqui, cada medição cifra o alerta com a chave de cada Monitor e manda na hora.
  */
 import { base64url, chaveDeCifra, chaveHmac, cifrar, codigoDeConferencia, deBase64url, decifrar, lerPacoteDePareamento } from './cripto.js';
 import { abrir, chaveDoCofre, criarChaveDeAcesso, mensagemDoCofre, pedirFaceId, salNovo, selar, suportaChaveDeAcesso } from './cofre.js';
@@ -27,13 +32,17 @@ import { FAIXAS, METAS_PADRAO, classificar } from './faixas.js';
 
 const BLOQUEIO_MS = 60 * 1000; // fora da tela por mais que isso: bloqueia
 const TELAS_COM_BARRA = ['inicio', 'hoje'];
+const TELAS_DO_MONITOR = ['monitor', 'monitor-historico'];
 const TELAS_ESCURAS = ['bloqueio', 'camera'];
-const TELAS_COM_TOPO_ESCURO = ['bloqueio', 'inicio', 'camera'];
+const TELAS_COM_TOPO_ESCURO = ['bloqueio', 'inicio', 'camera', 'monitor'];
+const ATUALIZAR_O_MONITOR_MS = 60 * 1000;
+const ALERTA_VALE_MS = 2 * 3600 * 1000; // alerta que não saiu em 2 h perde o sentido
 const VOLTA_DO_ANEL = 351.9; // 2π × 56
 const $ = (id) => document.getElementById(id);
 const SVG = 'http://www.w3.org/2000/svg';
 
 const estado = {
+    modo: 'paciente', // ou 'monitor': o iPhone de quem acompanha (etapa 22)
     canal: null,
     endereco: null,
     chaveDeCifra: null,
@@ -47,9 +56,10 @@ const estado = {
     resumo: null,
     pacote: null,
     acompanhamentos: [], // os "2 h depois" agendados (para a sugestão de período)
-    medicao: { periodo: null, escolhido: false, sugerido: null, tipo: 'rapida', local: null },
+    medicao: { periodo: null, escolhido: false, sugerido: null, tipo: 'rapida', local: null, sintomas: null, ajuda: 'nao' },
     // insulinaEm: o lançamento, quando a espera do costume andou o começo da refeição (etapa 16).
-    refeicao: { tipo: 'almoco', escolhido: false, momento: 'antes', correcao: 'nao', insulinaEm: null, horaTocada: false, local: null, candidatas: [], ultima: null, ultimaTocada: false },
+    refeicao: { tipo: 'almoco', escolhido: false, momento: 'antes', correcao: 'nao', insulinaEm: null, horaTocada: false, local: null, candidatas: [], ultima: null, ultimaTocada: false, sintomas: null, ajuda: 'nao' },
+    hipo: { sintomas: null },
     insulina: { periodo: null, sugerido: null, tipo: 'rapida', finalidade: 'refeicao', local: null },
     marcadosHoje: new Set(), // os marcadores do dia já marcados (resumo do computador + o que saiu daqui)
     caneta: { tipo: 'basal' },
@@ -57,7 +67,10 @@ const estado = {
     pararQr: null,
     enviando: false,
     revogado: false,
+    // Monitor: as chaves (CryptoKey não exportáveis), o que chegou e a aba do histórico.
+    monitor: { chaveDeCifra: null, chaveDeAssinatura: null, nome: '', telefone: '', resumo: null, alertas: [], atualizadoEm: null, semRede: false, aba: 'hipos', relogio: null },
 };
+const Monitor = () => globalThis.MedazMonitor;
 
 // ------------------------------------------------------------- utilidades --
 
@@ -190,11 +203,13 @@ function mostrar(nome) {
     document.querySelectorAll('.tela').forEach((tela) => { tela.hidden = tela.id !== `tela-${nome}`; });
     const aberto = estado.cofre !== null;
     const comBarra = aberto && TELAS_COM_BARRA.includes(nome);
+    const comBarraDoMonitor = aberto && TELAS_DO_MONITOR.includes(nome);
     $('barra').hidden = !comBarra;
-    document.body.classList.toggle('com-barra', comBarra);
+    $('barra-monitor').hidden = !comBarraDoMonitor;
+    document.body.classList.toggle('com-barra', comBarra || comBarraDoMonitor);
     document.body.classList.toggle('escuro', TELAS_ESCURAS.includes(nome));
     $('cor-do-tema').setAttribute('content', TELAS_COM_TOPO_ESCURO.includes(nome) ? '#0d3b45' : '#eef5f3');
-    document.querySelectorAll('#barra button[data-ir]').forEach((b) => b.classList.toggle('ativa', b.dataset.ir === nome));
+    document.querySelectorAll('#barra button[data-ir], #barra-monitor button[data-ir]').forEach((b) => b.classList.toggle('ativa', b.dataset.ir === nome));
 
     if (nome === 'inicio') atualizarInicio();
     if (nome === 'hoje') mostrarHoje();
@@ -204,6 +219,10 @@ function mostrar(nome) {
     if (nome === 'atividade') abrirAtividade();
     if (nome === 'refeicao') abrirRefeicao();
     if (nome === 'medicao' && !$('medicao-valor').dataset.aberta) abrirMedicao();
+    if (nome === 'hipo') abrirHipo();
+    if (nome === 'monitor') desenharMonitor();
+    if (nome === 'monitor-historico') desenharHistorico();
+    if (nome === 'monitor-ajustes') mostrarAjustesDoMonitor();
     window.scrollTo(0, 0);
 }
 
@@ -366,6 +385,14 @@ async function desbloquear() {
     try {
         const prf = await pedirFaceId({ rpId: location.hostname, credencial: estado.acesso.credencial, sal: deBase64url(estado.acesso.sal) });
         const cofre = await chaveDoCofre(prf);
+        if (estado.modo === 'monitor') {
+            await abrirMonitor(cofre);
+            estado.cofre = cofre;
+            mostrar('monitor');
+            vigiarMonitor();
+
+            return;
+        }
         Object.assign(estado, await abrirChaves(cofre), { cofre });
     } catch (erro) {
         $('bloqueio-erro').textContent = mensagemDoCofre(erro);
@@ -392,13 +419,16 @@ function bloquear() {
     estado.pararQr?.();
     camera.desligar($('video'));
     Object.assign(estado, { cofre: null, chaveDeCifra: null, chaveDeAssinatura: null, resumo: null, periodos: PERIODOS_PADRAO, metas: METAS_PADRAO });
-    for (const id of ['hoje-lista', 'hoje-medias', 'hoje-grafico']) $(id).replaceChildren();
+    clearInterval(estado.monitor.relogio);
+    Object.assign(estado.monitor, { chaveDeCifra: null, chaveDeAssinatura: null, resumo: null, alertas: [], relogio: null });
+    for (const id of ['hoje-lista', 'hoje-medias', 'hoje-grafico', 'monitor-recentes', 'monitor-lista', 'monitor-contagens']) $(id).replaceChildren();
+    for (const id of ['monitor-titulo', 'monitor-texto', 'monitor-valor-numero']) $(id).textContent = '';
     $('ultima-valor').textContent = '—';
     $('ultima-faixa').hidden = true;
     $('anel-arco').setAttribute('stroke-dasharray', `0 ${VOLTA_DO_ANEL}`);
     $('medicao-valor').value = '';
     delete $('medicao-valor').dataset.aberta;
-    for (const id of ['refeicao-descricao', 'refeicao-glicemia', 'refeicao-unidades', 'refeicao-observacao', 'refeicao-tratamento']) $(id).value = '';
+    for (const id of ['refeicao-descricao', 'refeicao-glicemia', 'refeicao-unidades', 'refeicao-observacao', 'refeicao-tratamento', 'hipo-tratamento', 'hipo-observacao']) $(id).value = '';
     $('bloqueio-erro').textContent = '';
     $('botao-desparear-bloqueado').hidden = true;
     mostrar('bloqueio');
@@ -414,6 +444,8 @@ function aoMudarVisibilidade() {
     document.body.classList.remove('coberto');
     if (estado.cofre !== null && estado.escondidoEm !== null && Date.now() - estado.escondidoEm > BLOQUEIO_MS) {
         bloquear();
+    } else if (estado.modo === 'monitor') {
+        atualizarMonitor();
     } else {
         enviarFila();
     }
@@ -422,7 +454,7 @@ function aoMudarVisibilidade() {
 
 // ------------------------------------------------------------ pareamento --
 
-async function lerQr() {
+async function lerQr(esperado = 'paciente') {
     mostrar('camera');
     try {
         await camera.ligar($('video'));
@@ -443,8 +475,21 @@ async function lerQr() {
 
             return;
         }
+        if (estado.pacote.modo !== esperado) {
+            const doMonitor = estado.pacote.modo === 'monitor';
+            esquecerPacote();
+            aviso(doMonitor
+                ? 'Este QR é do Monitor. Para acompanhar alguém, toque em "Acompanhar alguém (Monitor)".'
+                : 'Este QR é do pareamento do iPhone de quem mede. Para acompanhar, peça o QR de Celular → Monitor no computador.');
+            mostrar('parear');
+
+            return;
+        }
         const codigo = await codigoDeConferencia(estado.pacote.chaveDeCifra, estado.pacote.canal);
         $('codigo-conferencia').textContent = `${codigo.slice(0, 3)} ${codigo.slice(3)}`;
+        const doMonitor = estado.pacote.modo === 'monitor';
+        $('conferencia-modo').hidden = !doMonitor;
+        $('conferencia-modo').textContent = doMonitor ? `Este QR é do Monitor: este iPhone vai acompanhar ${estado.pacote.nome || 'a pessoa'} e receber os alertas, sem lançar nada.` : '';
         $('conferencia').hidden = false;
         mostrar('parear');
     });
@@ -507,6 +552,10 @@ async function pedirCodigo() {
         return;
     }
     $('codigo-email').textContent = resposta.email ?? 'o e-mail da conta Google';
+    const doMonitor = estado.pacote.modo === 'monitor';
+    $('codigo-monitor').hidden = !doMonitor;
+    $('codigo-monitor').textContent = doMonitor ? `O código vai para o e-mail de ${estado.pacote.nome || 'quem você vai acompanhar'}: peça os 6 números a essa pessoa.` : '';
+    $('faceid-monitor').hidden = !doMonitor;
     $('codigo-acesso').value = '';
     mostrar('codigo');
     $('codigo-acesso').focus();
@@ -573,6 +622,11 @@ async function confirmarFaceId() {
 async function concluirPareamento(prf, credencial, sal) {
     const pacote = estado.pacote;
     if (!pacote) return;
+    if (pacote.modo === 'monitor') {
+        await concluirMonitor(prf, credencial, sal);
+
+        return;
+    }
 
     const cofre = await chaveDoCofre(prf);
     const chaves = await selar(cofre, 'chaves', { k: base64url(pacote.chaveDeCifra), m: base64url(pacote.chaveDeAssinatura) });
@@ -588,7 +642,7 @@ async function concluirPareamento(prf, credencial, sal) {
     await banco.gravar('pareadoEm', Date.now());
     esquecerPacote();
 
-    Object.assign(estado, { canal: pacote.canal, endereco: pacote.endereco, chaveDeCifra: cifra, chaveDeAssinatura: assinatura, cofre, acesso, revogado: false, acompanhamentos: [] });
+    Object.assign(estado, { modo: 'paciente', canal: pacote.canal, endereco: pacote.endereco, chaveDeCifra: cifra, chaveDeAssinatura: assinatura, cofre, acesso, revogado: false, acompanhamentos: [] });
     await enfileirar('pareamento', { confirmado_em: registros.momentoLocal(new Date()), aparelho: 'iPhone' }, { resumo: 'Pareamento' });
     mostrar('inicio');
     aviso('iPhone pareado e protegido com Face ID. Agora é só lançar as glicemias e as refeições.');
@@ -608,6 +662,8 @@ async function enviarFila() {
     if (estado.enviando || !estado.canal || !estado.chaveDeAssinatura) return;
     estado.enviando = true;
     try {
+        // Os alertas do Monitor vão antes de tudo: quem acompanha precisa deles na hora.
+        await enviarAlertas();
         // Bloqueou no meio: a fila para como se estivesse sem internet e segue no desbloqueio.
         const resultado = await processarFila(banco.fila, (envelope) => (estado.chaveDeAssinatura === null ? { ok: false, erro: 'rede' } : chamarScript({
             endereco: estado.endereco, chaveDeAssinatura: estado.chaveDeAssinatura, canal: estado.canal, acao: 'enviar', dados: envelope,
@@ -761,8 +817,11 @@ function abrirMedicao() {
     abrirOpcional($('abrir-nota'), $('bloco-nota'), false);
     preencherAgora('medicao');
     const sugerido = sugestao(new Date());
-    estado.medicao = { periodo: sugerido, escolhido: false, sugerido, tipo: tipoDeInsulinaProvavel(new Date(), estado.resumo?.basal_habitual), finalidade: 'refeicao', local: null };
+    estado.medicao = { periodo: sugerido, escolhido: false, sugerido, tipo: tipoDeInsulinaProvavel(new Date(), estado.resumo?.basal_habitual), finalidade: 'refeicao', local: null, sintomas: null, ajuda: 'nao' };
     $('medicao-insulina-nome').value = nomeDaInsulina(estado.medicao.tipo);
+    desenharPerguntasDaHipo('medicao', estado.medicao);
+    avisarQuemAcompanha('medicao-aviso-monitor');
+    $('ir-hipo').hidden = !hipoSemMedicaoDisponivel();
     desenharPeriodosDaMedicao();
     desenharTipoDaMedicao();
     previaDaFaixa();
@@ -800,9 +859,9 @@ function desenharLocais(caixa, alvo) {
 }
 
 /** Os atalhos do tratamento da hipo: um toque junta ao texto. */
-function desenharAtalhos(caixa, campo) {
+function desenharAtalhos(caixa, campo, extras = []) {
     caixa.replaceChildren();
-    for (const atalho of registros.ATALHOS_DO_TRATAMENTO) {
+    for (const atalho of [...registros.ATALHOS_DO_TRATAMENTO, ...extras]) {
         const botao = elemento('button', null, atalho);
         botao.type = 'button';
         botao.addEventListener('click', () => { campo.value = registros.juntarAtalho(campo.value, atalho); });
@@ -847,7 +906,7 @@ async function enviarMedicao() {
     if (botao.disabled) return;
     const momento = momentoDoFormulario('medicao');
     const periodo = estado.medicao.periodo;
-    const r = registros.medicao({ momento, valor: $('medicao-valor').value, periodo, observacao: $('medicao-observacao').value, tratamento: $('medicao-tratamento').value, hipo: estado.metas.hipo });
+    const r = registros.medicao({ momento, valor: $('medicao-valor').value, periodo, observacao: $('medicao-observacao').value, tratamento: $('medicao-tratamento').value, hipo: estado.metas.hipo, sintomas: estado.medicao.sintomas ?? '', ajuda: estado.medicao.ajuda });
     let dose = null;
     if (!$('bloco-dose').hidden && $('medicao-insulina-unidades').value.trim() !== '') {
         dose = registros.insulina({ momento, tipo: estado.medicao.tipo, unidades: $('medicao-insulina-unidades').value, nome: $('medicao-insulina-nome').value, periodo: periodo ?? undefined, finalidade: estado.medicao.finalidade, local: estado.medicao.local });
@@ -864,14 +923,16 @@ async function enviarMedicao() {
     try {
         const faixa = classificar(r.conteudo.valor, r.conteudo.periodo, estado.metas);
         const rotulo = rotuloDoPeriodo(r.conteudo.periodo, estado.periodos);
+        const anterior = await glicemiaAnterior(momento);
         await enfileirar('medicao', r.conteudo, { resumo: rotulo, valor: r.conteudo.valor, faixa, momento });
+        await prepararAlertas({ em: momento, valor: r.conteudo.valor, periodo: r.conteudo.periodo, rotulo, tratamento: r.conteudo.tratamento ?? null, sintomas: r.conteudo.sintomas ?? null, ajuda: r.conteudo.ajuda === true }, anterior, faixa);
         if (dose) await enfileirar('insulina', dose.conteudo, { resumo: resumoDaDose(dose.conteudo), momento, ...(dose.conteudo.tipo === 'basal' ? { basalEm: dose.conteudo.aplicado_em } : {}) });
         const plano = await sinaisDaMedicao(r.conteudo, faixa);
         delete $('medicao-valor').dataset.aberta;
 
         const depois = plano.acompanhar.find((a) => a.tipo === 'depois');
         if (faixa === 'hipo' || faixa === 'hipo_grave') {
-            aviso('Hipoglicemia: trate (ex.: 15 g de carboidrato de ação rápida) e meça de novo em 15 minutos.');
+            aviso(`Hipoglicemia: trate (ex.: 15 g de carboidrato de ação rápida) e meça de novo em 15 minutos.${r.conteudo.ajuda ? ' Com ajuda de outra pessoa, conta como hipo nível 3: leve ao seu médico.' : ''}`);
         } else if (faixa === 'muito_acima') {
             aviso('Glicemia muito alta: siga o plano do seu médico. Com náusea, vômito ou mal-estar, procure atendimento.');
         } else if (depois) {
@@ -880,6 +941,7 @@ async function enviarMedicao() {
             aviso('Guardado e cifrado. Enviando…');
         }
         mostrar('inicio');
+        enviarAlertas();
         enviarFila();
     } finally {
         botao.disabled = false;
@@ -905,7 +967,10 @@ function abrirRefeicao() {
     $('refeicao-nome').value = nomeDaInsulina('rapida');
     $('refeicao-erro').textContent = '';
     abrirOpcional($('abrir-nota-refeicao'), $('bloco-nota-refeicao'), false);
-    estado.refeicao = { tipo: sugerirRefeicao(new Date(), estado.periodos), escolhido: false, momento: 'antes', correcao: 'nao', insulinaEm: null, horaTocada: false, local: null, candidatas: [], ultima: null, ultimaTocada: false };
+    estado.refeicao = { tipo: sugerirRefeicao(new Date(), estado.periodos), escolhido: false, momento: 'antes', correcao: 'nao', insulinaEm: null, horaTocada: false, local: null, candidatas: [], ultima: null, ultimaTocada: false, sintomas: null, ajuda: 'nao' };
+    $('refeicao-tratamento').value = '';
+    desenharPerguntasDaHipo('refeicao', estado.refeicao);
+    avisarQuemAcompanha('refeicao-aviso-monitor');
     $('refeicao-espera').hidden = true;
     desenharRefeicao();
     desenharCostume();
@@ -1040,6 +1105,8 @@ async function enviarRefeicao() {
         local: estado.refeicao.local,
         tratamento: $('refeicao-tratamento').value,
         hipo: estado.metas.hipo,
+        sintomas: estado.refeicao.sintomas ?? '',
+        ajuda: estado.refeicao.ajuda,
         observacao: $('refeicao-observacao').value,
         glicemiaAnterior: estado.refeicao.ultima && $('refeicao-usar-ultima').checked ? estado.refeicao.ultima : undefined,
     });
@@ -1059,7 +1126,11 @@ async function enviarRefeicao() {
         // A glicemia antes foi medida antes da insulina e nunca fica no futuro (como no PC).
         const agoraLocal = registros.momentoLocal(new Date());
         const daGlicemia = [c.comido_em, c.aplicado_em ?? c.comido_em, agoraLocal].sort()[0];
+        const anterior = c.glicemia !== undefined ? await glicemiaAnterior(daGlicemia) : null;
         await enfileirar('refeicao', c, { resumo: partes.join(' · '), valor: c.glicemia, faixa, momento: daGlicemia });
+        if (c.glicemia !== undefined) {
+            await prepararAlertas({ em: daGlicemia, valor: c.glicemia, periodo, rotulo: rotuloDoPeriodo(periodo, estado.periodos), tratamento: c.tratamento ?? null, sintomas: c.sintomas ?? null, ajuda: c.ajuda === true }, anterior, faixa);
+        }
         // O "2 h depois" conta do início da refeição; os alertas pendentes só somem se houve glicemia.
         const plano = await sinaisDaMedicao({ medido_em: c.comido_em, periodo }, faixa, c.glicemia !== undefined ? 'apagar' : 'manter');
 
@@ -1074,10 +1145,521 @@ async function enviarRefeicao() {
             aviso('Refeição guardada e cifrada. Enviando…');
         }
         mostrar('inicio');
+        enviarAlertas();
         enviarFila();
     } finally {
         botao.disabled = false;
     }
+}
+
+// ------------------------------------------------ a hipo (etapa 22) --
+
+/** "Sentiu os sintomas?" (sim, não senti ou sem resposta) e "Precisou de ajuda?" (nível 3). */
+function desenharPerguntasDaHipo(prefixo, alvo) {
+    desenharEscolhas($(`${prefixo}-sintomas`), [['sim', 'Sim'], ['nao', 'Não senti']], alvo.sintomas, (valor) => {
+        alvo.sintomas = alvo.sintomas === valor ? null : valor; // tocar de novo desfaz
+        desenharPerguntasDaHipo(prefixo, alvo);
+    });
+    const ajuda = $(`${prefixo}-ajuda`);
+    if (!ajuda) return;
+    desenharEscolhas(ajuda, [['nao', 'Não'], ['sim', 'Sim']], alvo.ajuda, (valor) => {
+        alvo.ajuda = valor;
+        desenharPerguntasDaHipo(prefixo, alvo);
+    });
+}
+
+/** O Apps Script aceita a hipo sem medição e os alertas a partir da versão 10. */
+function hipoSemMedicaoDisponivel() {
+    return estado.resumo?.monitor?.aceita === true;
+}
+
+function abrirHipo() {
+    if (!hipoSemMedicaoDisponivel()) {
+        aviso('Para lançar a hipo sem medição pelo iPhone, atualize o Apps Script para a versão 10 no computador (Celular → iPhone) e sincronize.');
+
+        return;
+    }
+    preencherAgora('hipo');
+    for (const id of ['hipo-tratamento', 'hipo-observacao']) $(id).value = '';
+    $('hipo-erro').textContent = '';
+    estado.hipo = { sintomas: null };
+    desenharPerguntasDaHipo('hipo', estado.hipo);
+}
+
+async function enviarHipo() {
+    const botao = $('botao-enviar-hipo');
+    if (botao.disabled) return;
+    const r = registros.hipoSemMedicao({ momento: momentoDoFormulario('hipo'), tratamento: $('hipo-tratamento').value, sintomas: estado.hipo.sintomas ?? '', observacao: $('hipo-observacao').value });
+    if (!r.ok) {
+        $('hipo-erro').textContent = Object.values(r.erros).join(' ');
+
+        return;
+    }
+    $('hipo-erro').textContent = '';
+    botao.disabled = true;
+    try {
+        await enfileirar('hipo', r.conteudo, { resumo: 'Hipo sem medição (nível 3)', momento: r.conteudo.ocorrido_em });
+        aviso('Hipo guardada e cifrada. Conta como nível 3: leve ao seu médico, para rever o plano da hipo e o glucagon.');
+        mostrar('inicio');
+        enviarFila();
+    } finally {
+        botao.disabled = false;
+    }
+}
+
+// ------------------------------------- alertas a quem acompanha (etapa 22) --
+
+const juntarNomes = (nomes) => (nomes.length <= 1 ? nomes.join('') : `${nomes.slice(0, -1).join(', ')} e ${nomes.at(-1)}`);
+
+/** Os Monitores ativos, do resumo do computador (com o Apps Script na versão 10). */
+function monitoresAtivos() {
+    const m = estado.resumo?.monitor;
+    if (m?.aceita !== true || !Array.isArray(m.monitores)) return [];
+
+    return m.monitores.filter((x) => /^[A-Za-z0-9_-]{22}$/.test(x?.canal ?? '') && typeof x.k === 'string');
+}
+
+/** "Ana recebe um alerta desta hipo ao enviar." no bloco da hipo. */
+function avisarQuemAcompanha(id) {
+    const nomes = monitoresAtivos().map((m) => m.nome || 'Monitor');
+    $(id).hidden = nomes.length === 0;
+    $(id).replaceChildren(icone('pessoas'), document.createTextNode(`${juntarNomes(nomes)} ${nomes.length === 1 ? 'recebe' : 'recebem'} um alerta desta hipo ao enviar.`));
+}
+
+/** A glicemia anterior (deste iPhone ou a última do computador), para "saiu da hipo". */
+async function glicemiaAnterior(momento) {
+    const candidatas = await candidatasDaUltima();
+
+    return candidatas
+        .filter((c) => c.medido_em < momento)
+        .sort((a, b) => b.medido_em.localeCompare(a.medido_em))
+        .map((c) => ({ em: c.medido_em, valor: c.valor }))[0] ?? null;
+}
+
+/**
+ * Monta o alerta da medição (regra em monitor.js, igual à do PC) e cifra com a chave de cada
+ * Monitor: o mesmo id para todos. Vai selado no cofre até sair, antes da fila.
+ */
+async function prepararAlertas(medicao, anterior, faixa) {
+    const monitores = monitoresAtivos();
+    const regras = Monitor();
+    if (!monitores.length || !regras || !estado.cofre) return;
+    const { conteudo, avisar, seguir_em: seguirEm } = regras.alertaDaMedicao({
+        medicao, anterior, faixa, metas: estado.metas, opcoes: estado.resumo.monitor.opcoes, nome: estado.resumo.monitor.nome, agora: Date.now(),
+    });
+    const id = base64url(crypto.getRandomValues(new Uint8Array(16)));
+    const alertas = [];
+    for (const monitor of monitores) {
+        let bytes;
+        try {
+            bytes = deBase64url(monitor.k);
+            const chave = await chaveDeCifra(bytes);
+            alertas.push({ canal: monitor.canal, envelope: await cifrar(chave, monitor.canal, 'alerta', conteudo, id), avisar, ...(seguirEm ? { seguir_em: seguirEm } : {}) });
+        } catch {
+            // chave estragada: esse Monitor fica sem o alerta
+        } finally {
+            bytes?.fill(0);
+        }
+    }
+    if (!alertas.length) return;
+    const lista = (await banco.ler('alertas')) ?? [];
+    lista.push({ id, criado: Date.now(), selado: await selar(estado.cofre, `alerta:${id}`, alertas) });
+    await banco.gravar('alertas', lista.slice(-20));
+}
+
+async function enviarAlertasUmaVez() {
+    const lista = (await banco.ler('alertas')) ?? [];
+    if (!lista.length || !estado.cofre) return;
+    const tratados = new Set();
+    for (const item of lista) {
+        if (estado.chaveDeAssinatura === null) break; // bloqueou: segue no desbloqueio
+        if (Date.now() - item.criado > ALERTA_VALE_MS) {
+            tratados.add(item.id);
+            continue;
+        }
+        let alertas;
+        try {
+            alertas = await abrir(estado.cofre, `alerta:${item.id}`, item.selado);
+        } catch {
+            tratados.add(item.id);
+            continue;
+        }
+        const resposta = await chamarScript({ endereco: estado.endereco, chaveDeAssinatura: estado.chaveDeAssinatura, canal: estado.canal, acao: 'alertar', dados: JSON.stringify({ alertas }) });
+        if (!resposta.ok && ['rede', 'resposta', 'interno', 'limite', 'tempo'].includes(resposta.erro)) break;
+        tratados.add(item.id);
+    }
+    // Relê: um alerta novo pode ter entrado enquanto estes saíam.
+    const atual = (await banco.ler('alertas')) ?? [];
+    await banco.gravar('alertas', atual.filter((item) => !tratados.has(item.id)));
+}
+
+async function enviarAlertas() {
+    if (estado.alertando) {
+        estado.alertarDeNovo = true;
+
+        return;
+    }
+    estado.alertando = true;
+    try {
+        do {
+            estado.alertarDeNovo = false;
+            await enviarAlertasUmaVez();
+        } while (estado.alertarDeNovo);
+    } catch {
+        // sem internet ou bloqueado: tenta de novo no próximo envio
+    } finally {
+        estado.alertando = false;
+    }
+}
+
+// -------------------------------------------- Monitor: quem acompanha (etapa 22) --
+
+const nomeDoAcompanhado = () => estado.monitor.nome || estado.monitor.resumo?.nome || '';
+
+/** Guarda as chaves do QR do Monitor. Não manda envelope: o computador vê pelo Apps Script. */
+async function concluirMonitor(prf, credencial, sal) {
+    const pacote = estado.pacote;
+    const cofre = await chaveDoCofre(prf);
+    // Não exportáveis e fora do cofre (combinado): o service worker abre os alertas com elas.
+    const cifra = await chaveDeCifra(pacote.chaveDeCifra);
+    const assinatura = await chaveHmac(pacote.chaveDeAssinatura);
+    const acesso = { credencial, sal: base64url(sal) };
+    const dados = { nome: pacote.nome, telefone: '' };
+
+    await banco.apagarTudo();
+    await banco.gravar('modo', 'monitor');
+    await banco.gravar('acesso', acesso);
+    await banco.gravar('monitorChaves', { cifra, assinatura });
+    await banco.gravar('monitorDados', await selar(cofre, 'monitor', dados));
+    await banco.gravar('canal', pacote.canal);
+    await banco.gravar('endereco', pacote.endereco);
+    await banco.gravar('pareadoEm', Date.now());
+    esquecerPacote();
+
+    Object.assign(estado, { modo: 'monitor', canal: pacote.canal, endereco: pacote.endereco, cofre, acesso, revogado: false });
+    Object.assign(estado.monitor, { chaveDeCifra: cifra, chaveDeAssinatura: assinatura, nome: dados.nome, telefone: '', resumo: null, alertas: [], atualizadoEm: null });
+    mostrar('monitor');
+    aviso(`Pronto: este iPhone acompanha ${dados.nome || 'a pessoa'}. Agora ative os alertas.`);
+    await atualizarMonitor({ primeira: true });
+    vigiarMonitor();
+}
+
+async function abrirMonitor(cofre) {
+    const chaves = await banco.ler('monitorChaves');
+    if (!chaves?.cifra || !chaves?.assinatura) throw Object.assign(new Error('sem chaves'), { codigo: 'nao_abre' });
+    const dados = await abrir(cofre, 'monitor', await banco.ler('monitorDados'));
+    let guardado = null;
+    try {
+        guardado = await abrir(cofre, 'monitor-resumo', await banco.ler('monitorResumo'));
+    } catch {
+        // ainda sem nada guardado: vem na primeira atualização
+    }
+    Object.assign(estado.monitor, {
+        chaveDeCifra: chaves.cifra, chaveDeAssinatura: chaves.assinatura, nome: dados.nome ?? '', telefone: dados.telefone ?? '',
+        resumo: guardado?.resumo ?? null, alertas: guardado?.alertas ?? [], atualizadoEm: guardado?.atualizadoEm ?? null,
+    });
+}
+
+async function guardarDadosDoMonitor() {
+    if (!estado.cofre) return;
+    await banco.gravar('monitorDados', await selar(estado.cofre, 'monitor', { nome: estado.monitor.nome, telefone: estado.monitor.telefone }));
+}
+
+/** Com a tela aberta, busca a cada minuto (o push cuida de quando está fechada). */
+function vigiarMonitor() {
+    clearInterval(estado.monitor.relogio);
+    estado.monitor.relogio = setInterval(() => {
+        if (document.visibilityState === 'visible') atualizarMonitor();
+    }, ATUALIZAR_O_MONITOR_MS);
+    atualizarMonitor();
+}
+
+async function atualizarMonitor({ primeira = false } = {}) {
+    const m = estado.monitor;
+    if (estado.modo !== 'monitor' || !estado.cofre || !m.chaveDeAssinatura || m.buscando || !Monitor()) return;
+    m.buscando = true;
+    try {
+        const r = await Monitor().buscar({ endereco: estado.endereco, chaveDeCifra: m.chaveDeCifra, chaveDeAssinatura: m.chaveDeAssinatura, canal: estado.canal });
+        m.semRede = !r.ok && r.erro === 'rede';
+        estado.revogado = !r.ok && r.erro === 'canal';
+        if (r.ok && estado.cofre) {
+            Object.assign(m, { resumo: r.resumo ?? m.resumo, alertas: r.alertas, atualizadoEm: Date.now() });
+            if (r.resumo?.nome && r.resumo.nome !== m.nome) {
+                m.nome = r.resumo.nome;
+                await guardarDadosDoMonitor();
+            }
+            await banco.gravar('monitorResumo', await selar(estado.cofre, 'monitor-resumo', { resumo: m.resumo, alertas: m.alertas, atualizadoEm: m.atualizadoEm }));
+            await banco.gravar('monitorContato', Date.now());
+            // No pareamento, o que já havia não vira notificação.
+            if (primeira) await banco.gravar('monitorAvisados', r.alertas.map((a) => a.id));
+            const vapid = r.resumo?.vapid;
+            if (vapid && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+                const inscrito = await banco.ler('vapidInscrito');
+                if (inscrito && inscrito !== vapid) await inscreverMonitor(vapid).catch(() => {});
+            }
+        }
+    } finally {
+        m.buscando = false;
+    }
+    if (!$('tela-monitor').hidden) desenharMonitor();
+    if (!$('tela-monitor-historico').hidden) desenharHistorico();
+}
+
+async function avisosDoMonitorLigados() {
+    return Boolean(await banco.ler('vapidInscrito')) && typeof Notification !== 'undefined' && Notification.permission === 'granted';
+}
+
+async function inscreverMonitor(vapid) {
+    const registro = await navigator.serviceWorker.ready;
+    const atual = await registro.pushManager.getSubscription();
+    if (atual) await atual.unsubscribe();
+    const inscricao = await registro.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: deBase64url(vapid) });
+    const resposta = await chamarScript({ endereco: estado.endereco, chaveDeAssinatura: estado.monitor.chaveDeAssinatura, canal: estado.canal, acao: 'inscrever', dados: JSON.stringify({ endpoint: inscricao.endpoint }) });
+    if (!resposta.ok) throw new Error(mensagemDoErro(resposta.erro));
+    await banco.gravar('vapidInscrito', vapid);
+}
+
+async function ativarAvisosDoMonitor() {
+    if (!('Notification' in window) || !('PushManager' in window) || !('serviceWorker' in navigator)) {
+        aviso('Este iPhone não oferece notificações para a página. Abra o Medaz pela tela de início (iOS 16.4 ou mais novo).');
+
+        return;
+    }
+    const vapid = estado.monitor.resumo?.vapid;
+    if (!vapid) {
+        aviso(`O computador de ${nomeDoAcompanhado() || 'quem você acompanha'} ainda não publicou a configuração dos alertas. Peça para abrir o Medaz lá e tente de novo.`);
+
+        return;
+    }
+    if (await Notification.requestPermission() !== 'granted') {
+        aviso('Sem permissão para notificar. Libere em Ajustes → Notificações → Medaz.');
+
+        return;
+    }
+    try {
+        await inscreverMonitor(vapid);
+        aviso('Alertas ligados: chegam na hora, mesmo com o Medaz fechado.');
+    } catch (erro) {
+        aviso(erro?.message || 'Não foi possível ligar os alertas agora.');
+    }
+    if (!$('tela-monitor').hidden) desenharMonitor();
+    if (!$('tela-monitor-ajustes').hidden) mostrarAjustesDoMonitor();
+}
+
+const COR_DO_ESTADO = { hipo: 'hipo', ainda_hipo: 'hipo', sem_medicao_hipo: 'hipo', alta: 'alta', saiu: 'ok', ok: 'ok' };
+const ICONE_DO_ESTADO = { hipo: 'alerta', alta: 'alerta', ok: 'check', neutro: 'relogio' };
+
+function desenharMonitor() {
+    const m = estado.monitor;
+    const regras = Monitor();
+    if (!regras || estado.modo !== 'monitor') return;
+    const nome = nomeDoAcompanhado();
+    const agora = Date.now();
+    $('monitor-nome').textContent = nome || 'quem você acompanha';
+    const e = regras.estadoDoMonitor({ resumo: m.resumo, alertas: m.alertas, agora, nome });
+    const cor = COR_DO_ESTADO[e.tipo] ?? 'neutro';
+    $('monitor-heroi').className = `heroi heroi-monitor ${cor}`;
+    $('monitor-selo').replaceChildren(icone(ICONE_DO_ESTADO[cor]));
+    $('monitor-titulo').textContent = e.titulo;
+    const comValor = e.valor !== null && e.valor !== undefined;
+    $('monitor-valor').hidden = !comValor;
+    $('monitor-valor-numero').textContent = comValor ? String(e.valor) : '';
+    $('monitor-texto').textContent = e.texto;
+    $('monitor-guia-hipo').hidden = e.guia !== 'hipo';
+    $('monitor-guia-alta').hidden = e.guia !== 'alta';
+    $('monitor-guia-rodape').textContent = `Combinem o plano com o médico de ${nome || 'quem você acompanha'} e saibam onde fica o glucagon.`;
+
+    const telefone = m.telefone.replace(/[^\d+]/g, '');
+    $('monitor-ligar').hidden = telefone === '';
+    if (telefone) {
+        $('monitor-ligar').href = `tel:${telefone}`;
+        $('monitor-ligar').className = cor === 'hipo' || cor === 'alta' ? 'botao principal' : 'botao';
+        $('monitor-ligar-texto').textContent = `Ligar para ${nome || 'a pessoa'}`;
+    }
+
+    const rede = $('monitor-rede');
+    rede.hidden = !m.semRede && !estado.revogado;
+    rede.textContent = estado.revogado
+        ? 'Este Monitor foi revogado no computador. Para voltar a acompanhar, toque em Parar de acompanhar (Ajustes) e leia um QR novo.'
+        : `Sem internet neste iPhone. O que aparece aqui é de ${tempoDesde(m.atualizadoEm) ?? 'antes'}.`;
+    avisosDoMonitorLigados().then((ligados) => { $('monitor-sem-avisos').hidden = ligados; });
+
+    // As últimas: os alertas (cada medição manda um) e a última do resumo, sem repetir.
+    const lista = $('monitor-recentes');
+    lista.replaceChildren();
+    const vistos = new Set();
+    const eventos = [...m.alertas.map((a) => a.conteudo), ...(m.resumo?.ultima ? [m.resumo.ultima] : [])]
+        .filter((c) => c && typeof c.em === 'string')
+        .sort((a, b) => b.em.localeCompare(a.em));
+    for (const c of eventos) {
+        if (vistos.has(c.em) || vistos.size >= 5) continue;
+        vistos.add(c.em);
+        linhaDoDia(lista, { hora: regras.quando(c.em, agora), rotulo: c.rotulo || 'Medição', valor: c.valor ?? null, faixa: c.faixa ?? null });
+    }
+    if (!lista.children.length) lista.append(elemento('li', 'vazio', 'Nenhuma medição ainda.'));
+    $('monitor-origem').textContent = m.atualizadoEm
+        ? `Atualizado ${tempoDesde(m.atualizadoEm)}. Chega cifrado e só abre neste iPhone.`
+        : 'Buscando o que há de novo…';
+}
+
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const MESES_CURTOS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+function etiqueta(classe, nomeDoIcone, texto) {
+    const e = elemento('span', `etq ${classe}`);
+    e.append(icone(nomeDoIcone), document.createTextNode(texto));
+
+    return e;
+}
+
+/** Um cartão do histórico: o dia, o valor (ou "sem medição"), o horário e as etiquetas. */
+function cartaoDoHistorico(item, { alta = false, metas = {} } = {}) {
+    const cartao = elemento('div', 'hist');
+    const dia = elemento('div', 'dia');
+    dia.append(elemento('b', null, Number(item.em.slice(8, 10))), elemento('small', null, MESES_CURTOS[Number(item.em.slice(5, 7)) - 1] ?? ''));
+    const meio = elemento('div', 'meio');
+    const l1 = elemento('div', 'l1');
+    if (item.sem_medicao) {
+        l1.append(elemento('span', 'v sem', 'Sem medição'), document.createTextNode(` · ${item.em.slice(11, 16)}`));
+    } else {
+        l1.append(elemento('span', alta ? 'v alta' : 'v', item.valor), document.createTextNode(` mg/dL · ${item.em.slice(11, 16)}`));
+    }
+    const partes = [item.rotulo, item.tratamento ? `tratou com ${item.tratamento.toLowerCase()}` : null, item.minutos !== undefined && item.saiu_em ? `saiu em ${item.minutos} min` : null].filter(Boolean);
+    meio.append(l1);
+    if (partes.length) meio.append(elemento('div', 'l2', partes.join(' · ')));
+    const etiquetas = elemento('div', 'etiquetas');
+    if (alta) etiquetas.append(etiqueta('alta', 'alerta', `Acima de ${metas.muito_alto ?? 250}`));
+    if (!alta && item.nivel === 2) etiquetas.append(etiqueta('n2', 'alerta', `Nível 2 (abaixo de ${metas.hipo_grave ?? 54})`));
+    if (!alta && item.nivel === 3) etiquetas.append(etiqueta('n3', 'pessoas', 'Com ajuda (nível 3)'));
+    if (!alta && item.sintomas === false) etiquetas.append(etiqueta('sem', 'olho-off', 'Não sentiu'));
+    if (!alta && item.sem_medicao) etiquetas.append(etiqueta('semmed', 'relogio', 'Sem medição'));
+    if (etiquetas.children.length) meio.append(etiquetas);
+    cartao.append(dia, meio);
+
+    return cartao;
+}
+
+function desenharHistorico() {
+    const m = estado.monitor;
+    if (estado.modo !== 'monitor') return;
+    const r = m.resumo;
+    const metas = r?.metas ?? {};
+    $('monitor-historico-nome').textContent = nomeDoAcompanhado();
+    desenharEscolhas($('monitor-abas'), [['hipos', 'Hipos'], ['altas', 'Muito altas']], m.aba, (valor) => {
+        m.aba = valor;
+        desenharHistorico();
+    });
+
+    const c = r?.contagens ?? {};
+    const numeros = m.aba === 'hipos'
+        ? [['Hipos (30 dias)', c.hipos_30], [`Abaixo de ${metas.hipo_grave ?? 54} (30 dias)`], ...(c.nivel3_90 !== null && c.nivel3_90 !== undefined ? [['Com ajuda (90 dias)', c.nivel3_90]] : [])]
+        : [[`Acima de ${metas.muito_alto ?? 250} (30 dias)`, (r?.altas ?? []).length]];
+    if (m.aba === 'hipos') numeros[1].push(c.nivel2_30);
+    $('monitor-contagens').replaceChildren(...numeros.map(([rotulo, valor]) => {
+        const caixa = elemento('div', null, rotulo);
+        caixa.append(elemento('b', null, r ? (valor ?? 0) : '—'));
+
+        return caixa;
+    }));
+
+    const lista = $('monitor-lista');
+    lista.replaceChildren();
+    const itens = m.aba === 'hipos' ? (r?.hipos ?? []) : (r?.altas ?? []);
+    let mes = null;
+    for (const item of itens) {
+        if (typeof item?.em !== 'string') continue;
+        const chave = item.em.slice(0, 7);
+        if (chave !== mes) {
+            mes = chave;
+            lista.append(elemento('p', 'hist-mes', `${MESES[Number(chave.slice(5, 7)) - 1] ?? ''} de ${chave.slice(0, 4)}`));
+        }
+        lista.append(cartaoDoHistorico(item, { alta: m.aba === 'altas', metas }));
+    }
+    if (!lista.children.length) {
+        lista.append(elemento('p', 'dica centro', m.aba === 'hipos' ? 'Nenhuma hipo nos últimos 90 dias.' : 'Nenhuma glicemia muito alta nos últimos 30 dias.'));
+    }
+    $('monitor-historico-dica').textContent = r
+        ? `Hipos dos últimos 90 dias e muito altas dos últimos 30, do computador de ${nomeDoAcompanhado() || 'quem você acompanha'}.`
+        : 'O histórico chega com a primeira atualização do computador.';
+}
+
+async function mostrarAjustesDoMonitor() {
+    const m = estado.monitor;
+    const regras = Monitor();
+    if (!regras || estado.modo !== 'monitor') return;
+    const nome = nomeDoAcompanhado() || 'quem você acompanha';
+    const metas = m.resumo?.metas ?? {};
+    if (estado.revogado) {
+        $('monitor-conexao-titulo').textContent = 'Monitor revogado';
+        $('monitor-conexao-texto').textContent = `O computador de ${nome} encerrou este acompanhamento.`;
+    } else {
+        const contato = tempoDesde(await banco.ler('monitorContato'));
+        $('monitor-conexao-titulo').textContent = `Acompanhando ${nome}`;
+        $('monitor-conexao-texto').textContent = contato ? `Última atualização ${contato}.` : 'Ainda sem notícia do computador.';
+    }
+    const ligados = await avisosDoMonitorLigados();
+    $('monitor-avisos-estado').textContent = ligados ? 'Ligados' : 'Desligados';
+    $('monitor-avisos-estado').classList.toggle('ligado', ligados);
+    $('botao-ativar-avisos-monitor').replaceChildren(icone('sino'), document.createTextNode(ligados ? 'Inscrever de novo' : 'Ativar os alertas'));
+
+    // Quem decide é quem mede, no computador: aqui só se mostra (o iPhone exige notificar cada push).
+    const o = { ...regras.OPCOES_PADRAO, ...(m.resumo?.opcoes ?? {}) };
+    const linhas = [
+        [true, `Hipo (abaixo de ${metas.hipo ?? 70}): sempre`],
+        [o.alta, `Glicemia muito alta (acima de ${metas.muito_alto ?? 250})`],
+        [o.saiu, 'Saiu da hipo'],
+        [o.sem_medicao, 'Sem medição 30 min depois da hipo'],
+        [o.historico_extra, '"Não sentiu" e "precisou de ajuda" no histórico'],
+        [o.ultima_valor, 'Valor da última medição no "Tudo ok"'],
+    ];
+    $('monitor-opcoes').replaceChildren(...linhas.map(([ligada, texto]) => {
+        const item = elemento('li', ligada ? 'ligada' : 'desligada');
+        item.append(icone(ligada ? 'check' : 'x'), document.createTextNode(ligada ? texto : `${texto} (desligado)`));
+
+        return item;
+    }));
+    $('monitor-opcoes-dica').textContent = `Quem escolhe é ${nome}, no computador (Celular → Monitor). O alerta de hipo não se desliga.`;
+
+    const mostrarValor = (await banco.ler('monitorMostrarValor')) !== false;
+    $('botao-mostrar-valor').setAttribute('aria-pressed', String(mostrarValor));
+    $('botao-mostrar-valor').textContent = mostrarValor ? 'Mostrando o valor (toque para esconder)' : 'Só "Alerta do Medaz" (toque para mostrar)';
+    $('monitor-telefone-rotulo').textContent = `Telefone de ${nome} para ligar (opcional)`;
+    $('monitor-telefone').value = m.telefone;
+}
+
+async function alternarValorDoMonitor() {
+    const atual = (await banco.ler('monitorMostrarValor')) !== false;
+    await banco.gravar('monitorMostrarValor', !atual);
+    aviso(atual ? 'A notificação passa a dizer só "Alerta do Medaz".' : 'A notificação volta a mostrar o valor.');
+    mostrarAjustesDoMonitor();
+}
+
+async function salvarTelefoneDoMonitor() {
+    const telefone = $('monitor-telefone').value.trim();
+    if (!/^[\d\s()+.-]{0,20}$/.test(telefone) || (telefone !== '' && telefone.replace(/\D/g, '').length < 8)) {
+        aviso('Digite um telefone com DDD (só números, espaço, parênteses e traço).');
+
+        return;
+    }
+    estado.monitor.telefone = telefone;
+    await guardarDadosDoMonitor();
+    aviso(telefone ? 'Telefone guardado neste iPhone, cifrado.' : 'Telefone apagado.');
+}
+
+async function pararDeAcompanhar() {
+    if (!window.confirm('Parar de acompanhar? As chaves saem deste iPhone e os alertas param.')) return;
+    try {
+        const registro = await navigator.serviceWorker?.ready;
+        await (await registro?.pushManager?.getSubscription())?.unsubscribe();
+    } catch {
+        // sem inscrição
+    }
+    clearInterval(estado.monitor.relogio);
+    await banco.apagarTudo();
+    Object.assign(estado, { modo: 'paciente', canal: null, endereco: null, cofre: null, acesso: null, revogado: false });
+    Object.assign(estado.monitor, { chaveDeCifra: null, chaveDeAssinatura: null, nome: '', telefone: '', resumo: null, alertas: [], atualizadoEm: null, relogio: null });
+    mostrar('parear');
+    aviso('Pronto. Peça para revogar também no computador (Celular → Monitor). A chave de acesso antiga pode ser apagada no app Senhas.');
 }
 
 // ------------------------------------------------- insulina e atividade --
@@ -1373,7 +1955,7 @@ function desenharGrafico(caixa, pontos) {
 function linhaDoDia(lista, { hora, rotulo, valor, faixa, tipo = 'medicao' }) {
     const item = elemento('li');
     const marca = elemento('span', `marca${faixa ? ` faixa-${faixa}` : ''}`);
-    marca.append(icone(tipo === 'insulina' || tipo === 'caneta' ? 'seringa' : tipo === 'atividade' ? 'atividade' : tipo === 'refeicao' && !faixa ? 'talher' : ICONE_DA_FAIXA[faixa] ?? 'check'));
+    marca.append(icone(tipo === 'insulina' || tipo === 'caneta' ? 'seringa' : tipo === 'atividade' ? 'atividade' : tipo === 'refeicao' && !faixa ? 'talher' : tipo === 'hipo' ? 'pessoas' : ICONE_DA_FAIXA[faixa] ?? 'check'));
     const texto = elemento('span', 'txt', rotulo);
     texto.append(elemento('small', null, hora));
     item.append(marca, texto);
@@ -1436,12 +2018,19 @@ async function mostrarAjustes() {
     $('avisos-estado').textContent = ligados ? 'Ligados' : 'Desligados';
     $('avisos-estado').classList.toggle('ligado', ligados);
     $('botao-ativar-avisos').replaceChildren(icone('sino'), document.createTextNode(ligados ? 'Inscrever de novo' : 'Ativar lembretes e alertas'));
+
+    const monitores = monitoresAtivos();
+    $('ajustes-monitores').hidden = monitores.length === 0;
+    if (monitores.length) {
+        const alta = estado.resumo?.monitor?.opcoes?.alta !== false;
+        $('ajustes-monitores-texto').textContent = `${juntarNomes(monitores.map((m) => m.nome || 'Monitor'))} ${monitores.length === 1 ? 'recebe' : 'recebem'} os alertas de hipo${alta ? ' e de glicemia muito alta' : ''} na hora. Para mudar, use Celular → Monitor no computador.`;
+    }
 }
 
 async function desparear() {
     if (!window.confirm('Desconectar este iPhone? As chaves saem daqui e o que ainda não foi enviado se perde.')) return;
     await banco.apagarTudo();
-    Object.assign(estado, { canal: null, endereco: null, chaveDeCifra: null, chaveDeAssinatura: null, cofre: null, acesso: null, resumo: null, periodos: PERIODOS_PADRAO, metas: METAS_PADRAO, acompanhamentos: [] });
+    Object.assign(estado, { modo: 'paciente', canal: null, endereco: null, chaveDeCifra: null, chaveDeAssinatura: null, cofre: null, acesso: null, resumo: null, periodos: PERIODOS_PADRAO, metas: METAS_PADRAO, acompanhamentos: [] });
     mostrar('parear');
     aviso('Chaves apagadas. Revogue também no computador. A chave de acesso antiga do Medaz pode ser apagada no app Senhas.');
 }
@@ -1460,7 +2049,8 @@ async function iniciar() {
         if (botao.dataset.ir === 'medicao') delete $('medicao-valor').dataset.aberta;
         mostrar(botao.dataset.ir);
     }));
-    $('botao-ler-qr').addEventListener('click', lerQr);
+    $('botao-ler-qr').addEventListener('click', () => lerQr('paciente'));
+    $('botao-ler-qr-monitor').addEventListener('click', () => lerQr('monitor'));
     $('botao-confirmar-pareamento').addEventListener('click', pedirCodigo);
     $('botao-recusar-pareamento').addEventListener('click', () => { esquecerPacote(); aviso('Pareamento cancelado. Gere um QR novo no computador.'); });
     $('botao-confirmar-codigo').addEventListener('click', confirmarCodigo);
@@ -1496,6 +2086,9 @@ async function iniciar() {
     $('botao-enviar-medicao').addEventListener('click', enviarMedicao);
     desenharAtalhos($('medicao-atalhos'), $('medicao-tratamento'));
     desenharAtalhos($('refeicao-atalhos'), $('refeicao-tratamento'));
+    desenharAtalhos($('hipo-atalhos'), $('hipo-tratamento'), [registros.GLUCAGON]);
+    $('botao-enviar-hipo').addEventListener('click', enviarHipo);
+    for (const campo of ['data', 'hora']) $(`hipo-${campo}`).addEventListener('change', () => mostrarQuando('hipo'));
     $('botao-marcar-outro').addEventListener('click', () => alternarMarcador('outro', $('marcador-outro').value));
 
     $('refeicao-glicemia').addEventListener('input', () => {
@@ -1528,7 +2121,14 @@ async function iniciar() {
     $('botao-enviar-agora').addEventListener('click', async () => { await enviarFila(); mostrarAjustes(); });
     $('botao-desparear').addEventListener('click', desparear);
     $('botao-ativar-avisos').addEventListener('click', () => ativarAvisos().catch(() => aviso('Não foi possível ligar as notificações agora.')));
-    window.addEventListener('online', enviarFila);
+    $('botao-ativar-avisos-monitor').addEventListener('click', () => ativarAvisosDoMonitor().catch(() => aviso('Não foi possível ligar os alertas agora.')));
+    $('botao-ativar-avisos-monitor-inicio').addEventListener('click', () => ativarAvisosDoMonitor().catch(() => aviso('Não foi possível ligar os alertas agora.')));
+    $('botao-atualizar-monitor').addEventListener('click', async () => { await atualizarMonitor(); mostrarAjustesDoMonitor(); });
+    $('botao-mostrar-valor').addEventListener('click', alternarValorDoMonitor);
+    $('botao-salvar-telefone').addEventListener('click', salvarTelefoneDoMonitor);
+    $('botao-bloquear-monitor').addEventListener('click', bloquear);
+    $('botao-parar-monitor').addEventListener('click', pararDeAcompanhar);
+    window.addEventListener('online', () => (estado.modo === 'monitor' ? atualizarMonitor() : enviarFila()));
     document.addEventListener('visibilitychange', aoMudarVisibilidade);
 
     // Pareamento de antes do Face ID (chaves fora do cofre): apaga e pede um novo.
@@ -1540,6 +2140,7 @@ async function iniciar() {
 
     const canal = await banco.ler('canal');
     const acesso = await banco.ler('acesso');
+    estado.modo = (await banco.ler('modo')) === 'monitor' ? 'monitor' : 'paciente';
     if (canal && acesso) {
         // O id da chave de acesso já fica na memória: o Face ID sai direto do toque em Desbloquear.
         Object.assign(estado, { canal, endereco: await banco.ler('endereco'), acesso });

@@ -9,7 +9,8 @@
  */
 
 const VERSAO = 1;
-export const TIPOS = ['medicao', 'insulina', 'atividade', 'refeicao', 'marcador', 'caneta', 'pareamento', 'resumo'];
+// 'hipo' (a hipo com ajuda sem medição) e 'alerta' (para o Monitor) desde a etapa 22.
+export const TIPOS = ['medicao', 'insulina', 'atividade', 'refeicao', 'marcador', 'caneta', 'hipo', 'pareamento', 'resumo', 'alerta'];
 const texto = new TextEncoder();
 const leitor = new TextDecoder();
 
@@ -140,5 +141,9 @@ export function lerPacoteDePareamento(conteudoDoQr) {
         throw new Error('Este QR não é de pareamento do Medaz.');
     }
 
-    return { canal: pacote.c, chaveDeCifra: cifra, chaveDeAssinatura: assinatura, endereco: pacote.u };
+    // O QR do Monitor (etapa 22) diz o modo e o nome de quem será acompanhado.
+    const monitor = pacote.modo === 'monitor';
+    const nome = monitor && typeof pacote.n === 'string' ? pacote.n.trim().slice(0, 40) : '';
+
+    return { canal: pacote.c, chaveDeCifra: cifra, chaveDeAssinatura: assinatura, endereco: pacote.u, modo: monitor ? 'monitor' : 'paciente', nome };
 }

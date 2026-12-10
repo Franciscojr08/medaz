@@ -5,7 +5,8 @@
 export const METAS_PADRAO = { hipo_grave: 54, hipo: 70, antes_min: 80, antes_max: 130, depois_max: 180, muito_alto: 250 };
 
 export const FAIXAS = {
-    hipo_grave: 'Hipo grave', hipo: 'Hipo', abaixo: 'Abaixo do alvo', alvo: 'No alvo', acima: 'Acima', muito_acima: 'Muito acima',
+    // Abaixo de 54 é o nível 2 (ADA/SBD), nunca "grave": a grave é a que precisou de ajuda.
+    hipo_grave: 'Hipo nível 2', hipo: 'Hipo', abaixo: 'Abaixo do alvo', alvo: 'No alvo', acima: 'Acima', muito_acima: 'Muito acima',
 };
 
 const ANTES = ['jejum', 'antes_almoco', 'antes_jantar'];

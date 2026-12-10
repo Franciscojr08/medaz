@@ -37,6 +37,8 @@ export const LOCAIS_DE_APLICACAO = {
 /** O que tomou para tratar a hipo (etapa 17): os atalhos do TratamentoHipo do PC. */
 export const ATALHOS_DO_TRATAMENTO = ['Suco', 'Glicose em gel ou sachê', 'Balas', 'Açúcar', 'Refrigerante comum', 'Comi algo'];
 export const TRATAMENTO_MAXIMO = 200;
+/** O resgate que outra pessoa aplica: atalho a mais na hipo com ajuda sem medição (etapa 22). */
+export const GLUCAGON = 'Glucagon';
 /** Marcadores do dia (etapa 17), iguais ao TipoMarcador do PC. */
 export const TIPOS_DE_MARCADOR = {
     doente: 'Doente ou com febre', estresse: 'Estresse', alcool: 'Bebida alcoólica',
@@ -119,6 +121,21 @@ function tratamentoDaHipo(valor, numero, hipo, erros) {
     const ehHipo = numero !== null && (hipo === undefined || hipo === null || numero < Number(hipo));
 
     return ehHipo && t ? t : undefined;
+}
+
+/**
+ * As perguntas da hipo (etapa 22): sentiu os sintomas? ("sim"/"nao"; sem resposta não vai) e
+ * precisou de ajuda de outra pessoa (nível 3). Só vão com o valor abaixo da hipo das metas,
+ * como no MedicaoService do PC.
+ */
+function perguntasDaHipo(sintomas, ajuda, numero, hipo) {
+    const ehHipo = numero !== null && (hipo === undefined || hipo === null || numero < Number(hipo));
+    if (!ehHipo) return {};
+
+    return {
+        sintomas: sintomas === 'sim' ? true : sintomas === 'nao' ? false : undefined,
+        ajuda: ajuda === 'sim' ? true : undefined,
+    };
 }
 
 function localDaDose(local, erros) {
@@ -254,7 +271,7 @@ function glicemia(valor) {
     return numero >= 20 && numero <= 600 ? numero : null;
 }
 
-export function medicao({ momento, valor, periodo, observacao: obs, tratamento, hipo }, agora = new Date()) {
+export function medicao({ momento, valor, periodo, observacao: obs, tratamento, hipo, sintomas, ajuda }, agora = new Date()) {
     const erros = {};
     const erroMomento = conferirMomento(momento, agora);
     if (erroMomento) erros.momento = erroMomento;
@@ -266,7 +283,7 @@ export function medicao({ momento, valor, periodo, observacao: obs, tratamento, 
 
     const t = tratamentoDaHipo(tratamento, numero, hipo, erros);
 
-    return resultado(erros, { medido_em: momento, valor: numero, periodo: periodo || null, observacao: o.valor, tratamento: t });
+    return resultado(erros, { medido_em: momento, valor: numero, periodo: periodo || null, observacao: o.valor, tratamento: t, ...perguntasDaHipo(sintomas, ajuda, numero, hipo) });
 }
 
 export function insulina({ momento, tipo, unidades, nome, periodo, finalidade, local, observacao: obs }, agora = new Date()) {
@@ -357,7 +374,7 @@ export function ultimaGlicemia(candidatas, comidoEm) {
     return melhor;
 }
 
-export function refeicao({ momento, tipo, descricao, glicemia: valor, unidades, insulinaMomento, nome, correcao, aplicadoEm, local, tratamento, hipo, observacao: obs, glicemiaAnterior }, agora = new Date()) {
+export function refeicao({ momento, tipo, descricao, glicemia: valor, unidades, insulinaMomento, nome, correcao, aplicadoEm, local, tratamento, hipo, sintomas, ajuda, observacao: obs, glicemiaAnterior }, agora = new Date()) {
     const erros = {};
     const erroMomento = conferirMomento(momento, agora, ESPERA_MAXIMA + 5);
     if (erroMomento) erros.momento = erroMomento;
@@ -400,7 +417,29 @@ export function refeicao({ momento, tipo, descricao, glicemia: valor, unidades, 
         correcao: temDose && correcao === true ? true : undefined,
         local: l,
         tratamento: t,
+        ...perguntasDaHipo(sintomas, ajuda, g, hipo),
         observacao: o.valor,
         glicemia_anterior: anterior && !temGlicemia ? { medido_em: anterior.medido_em, valor: anterior.valor } : undefined,
+    });
+}
+
+/**
+ * A hipo em que precisou de ajuda e não deu para medir (etapa 22), igual ao
+ * HipoSemMedicaoService do PC: a hora aproximada, o que tomou, se sentiu e uma nota.
+ */
+export function hipoSemMedicao({ momento, tratamento, sintomas, observacao: obs }, agora = new Date()) {
+    const erros = {};
+    const erroMomento = conferirMomento(momento, agora);
+    if (erroMomento) erros.momento = erroMomento === 'Não pode ficar no futuro.' ? 'A hipo não pode ficar no futuro.' : erroMomento;
+    const t = texto(tratamento, TRATAMENTO_MAXIMO);
+    if (t === null) erros.tratamento = `O que tomou para tratar pode ter até ${TRATAMENTO_MAXIMO} caracteres.`;
+    const o = observacao(obs);
+    if (o.erro) erros.observacao = o.erro;
+
+    return resultado(erros, {
+        ocorrido_em: momento,
+        tratamento: t || undefined,
+        sintomas: sintomas === 'sim' ? true : sintomas === 'nao' ? false : undefined,
+        observacao: o.valor,
     });
 }

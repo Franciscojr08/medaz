@@ -17,6 +17,7 @@
     <link rel="icon" href="icones/icone-192.png">
     <link rel="stylesheet" href="app.css">
     <script src="vendor/jsQR.js" defer></script>
+    <script src="monitor.js" defer></script>
     <script src="app.js" type="module"></script>
 </head>
 <body>
@@ -48,6 +49,11 @@
         <symbol id="i-enviar" viewBox="0 0 24 24"><path d="M12 19V6M6.5 11.5 12 6l5.5 5.5"/></symbol>
         <symbol id="i-talher" viewBox="0 0 24 24"><path d="M7 3v8M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 11v10M17 21V3c-2.2 1.2-3.5 3.6-3.5 6.5V14H17"/></symbol>
         <symbol id="i-sair" viewBox="0 0 24 24"><path d="M14.5 4H19v16h-4.5M10 8l-4 4 4 4M6 12h10"/></symbol>
+        <symbol id="i-olho-off" viewBox="0 0 24 24"><path d="M10.6 6A9.5 9.5 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.4 3.2M6.3 7.6A16.5 16.5 0 0 0 2.5 12S6 18.5 12 18.5a9 9 0 0 0 4.4-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2M3.5 3.5l17 17"/></symbol>
+        <symbol id="i-telefone" viewBox="0 0 24 24"><path d="M6.5 3.5h2.8l1.5 4-2.1 1.3a10.5 10.5 0 0 0 5.5 5.5l1.3-2.1 4 1.5v2.8a2 2 0 0 1-2.2 2A15.5 15.5 0 0 1 4.5 5.7a2 2 0 0 1 2-2.2z"/></symbol>
+        <symbol id="i-historico" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.6M4 4v4.6h4.6M12 8v4.2l2.8 1.8"/></symbol>
+        <symbol id="i-pessoas" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.3"/><path d="M3 19.5a6 6 0 0 1 12 0M15.5 4.9a3.3 3.3 0 0 1 0 6.3M17.5 13.6a6 6 0 0 1 3.5 5.9"/></symbol>
+        <symbol id="i-sem-rede" viewBox="0 0 24 24"><path d="M2.5 8.8a14 14 0 0 1 4.3-2.6M10 5.1a14 14 0 0 1 11.5 3.7M5.5 12.2a9 9 0 0 1 3.2-1.9M14.5 10.4a9 9 0 0 1 4 1.8M8.6 15.4a4.5 4.5 0 0 1 6.8 0M12 19h.01M3.5 3.5l17 17"/></symbol>
     </svg>
 
     <main>
@@ -65,9 +71,15 @@
             </ol>
             <p id="aviso-instalar" class="aviso" hidden>Antes, adicione esta página à tela de início: toque em <b>Compartilhar</b> e em <b>Adicionar à Tela de Início</b>, e abra o Medaz por lá.</p>
             <button type="button" id="botao-ler-qr" class="botao principal"><svg class="i"><use href="#i-qr"/></svg>Ler o QR do computador</button>
+            <div class="cartao opcao-monitor">
+                <div class="aj"><span class="bola bola-azul"><svg class="i"><use href="#i-pessoas"/></svg></span>
+                    <span class="txt"><b>Vai acompanhar alguém?</b><span>No Monitor, este iPhone recebe os alertas de hipo e de glicemia muito alta de quem você acompanha, sem lançar nada. A pessoa abre <b>Celular → Monitor</b> no computador dela e mostra o QR.</span></span></div>
+                <button type="button" id="botao-ler-qr-monitor" class="botao-sec"><svg class="i"><use href="#i-qr"/></svg>Acompanhar alguém (Monitor)</button>
+            </div>
             <div id="conferencia" class="cartao" hidden>
                 <p class="rotulo">O código no computador é este?</p>
                 <p id="codigo-conferencia" class="codigo"></p>
+                <p id="conferencia-modo" class="dica" hidden></p>
                 <div class="linha-botoes">
                     <button type="button" id="botao-confirmar-pareamento" class="botao principal">Sim, continuar</button>
                     <button type="button" id="botao-recusar-pareamento" class="botao">Não</button>
@@ -80,6 +92,7 @@
             <header class="cab"><h1>Código de acesso</h1></header>
             <div class="cartao">
                 <p>Enviamos um código de 6 números para <b id="codigo-email">o e-mail da conta Google</b>. Ele vale 10 minutos.</p>
+                <p id="codigo-monitor" class="dica" hidden></p>
                 <label class="campo"><span>Código</span><input id="codigo-acesso" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" class="entrada-codigo"></label>
                 <p id="codigo-erro" class="erro" role="alert"></p>
             </div>
@@ -97,6 +110,7 @@
             <div class="cartao centro">
                 <span class="bola bola-grande bola-menta"><svg class="i"><use href="#i-faceid"/></svg></span>
                 <p>O Face ID passa a abrir o Medaz neste iPhone. As chaves do pareamento e as suas medições ficam cifradas aqui e só abrem com o seu rosto (ou com a senha do iPhone).</p>
+                <p id="faceid-monitor" class="dica" hidden>No Monitor, o Face ID abre a tela e o histórico. Para as notificações chegarem com o Medaz fechado, a chave dos alertas fica guardada neste iPhone fora do Face ID.</p>
                 <p class="dica">A janela que aparece é do próprio iOS: ele guarda uma chave de acesso do Medaz no app Senhas e pede o Face ID para usá-la. Toque em <b>Continuar</b>. Não é login na App Store nem no iCloud, e nada das suas medições vai para a Apple.</p>
             </div>
             <button type="button" id="botao-ativar-faceid" class="botao principal"><svg class="i"><use href="#i-faceid"/></svg>Proteger com Face ID</button>
@@ -193,6 +207,13 @@
                 <div id="medicao-atalhos" class="rolo" aria-label="Atalhos do tratamento"></div>
                 <label class="campo"><span>Tratamento</span><input id="medicao-tratamento" type="text" maxlength="200" placeholder="Ex.: suco de laranja"></label>
                 <p class="dica">Trate a hipo (ex.: 15 g de carboidrato de ação rápida) e meça de novo em 15 minutos.</p>
+                <p class="rotulo-campo">Sentiu os sintomas?</p>
+                <div id="medicao-sintomas" class="segmentos" role="radiogroup" aria-label="Sentiu os sintomas?"></div>
+                <p class="dica">Tremor, suor, fome, coração acelerado. "Não senti" ajuda a perceber cedo se as hipos estão ficando silenciosas.</p>
+                <p class="rotulo-campo">Precisou de ajuda de outra pessoa?</p>
+                <div id="medicao-ajuda" class="segmentos" role="radiogroup" aria-label="Precisou de ajuda de outra pessoa?"></div>
+                <p class="dica">Alguém teve de tratar por você. Conta como hipo nível 3.</p>
+                <p id="medicao-aviso-monitor" class="aviso-monitor" hidden></p>
             </div>
             <p class="rotulo-campo">Período</p>
             <div id="medicao-periodos" class="rolo" role="radiogroup" aria-label="Período"></div>
@@ -217,6 +238,7 @@
             <div id="bloco-nota" class="cartao" hidden>
                 <label class="campo"><span>Observação</span><textarea id="medicao-observacao" maxlength="500" rows="2"></textarea></label>
             </div>
+            <button type="button" id="ir-hipo" class="botao-sec" data-ir="hipo" hidden><svg class="i"><use href="#i-pessoas"/></svg>Precisei de ajuda e não deu para medir</button>
             <p id="medicao-erro" class="erro" role="alert"></p>
             <div class="rodape-fixo"><button type="button" id="botao-enviar-medicao" class="botao principal"><svg class="i"><use href="#i-cadeado"/></svg>Enviar</button></div>
         </section>
@@ -253,6 +275,12 @@
                 <div id="refeicao-atalhos" class="rolo" aria-label="Atalhos do tratamento"></div>
                 <label class="campo"><span>Tratamento</span><input id="refeicao-tratamento" type="text" maxlength="200" placeholder="Ex.: suco de laranja"></label>
                 <p class="dica">Trate a hipo (ex.: 15 g de carboidrato de ação rápida) e meça de novo em 15 minutos.</p>
+                <p class="rotulo-campo">Sentiu os sintomas?</p>
+                <div id="refeicao-sintomas" class="segmentos" role="radiogroup" aria-label="Sentiu os sintomas?"></div>
+                <p class="rotulo-campo">Precisou de ajuda de outra pessoa?</p>
+                <div id="refeicao-ajuda" class="segmentos" role="radiogroup" aria-label="Precisou de ajuda de outra pessoa?"></div>
+                <p class="dica">Alguém teve de tratar por você. Conta como hipo nível 3.</p>
+                <p id="refeicao-aviso-monitor" class="aviso-monitor" hidden></p>
             </div>
             <div class="cartao">
                 <p class="rotulo-campo">Insulina rápida</p>
@@ -272,6 +300,30 @@
             </div>
             <p id="refeicao-erro" class="erro" role="alert"></p>
             <div class="rodape-fixo"><button type="button" id="botao-enviar-refeicao" class="botao principal"><svg class="i"><use href="#i-cadeado"/></svg>Enviar</button></div>
+        </section>
+
+        <!-- Hipo com ajuda, sem medição (etapa 22) -->
+        <section id="tela-hipo" class="tela tela-solta com-rodape" hidden>
+            <header class="cab"><h1>Hipo sem medição</h1><button type="button" data-ir="medicao" class="redondo" aria-label="Voltar"><svg class="i"><use href="#i-x"/></svg></button></header>
+            <div class="cartao aviso-nivel3">
+                <p>Para a hipo em que você <b>precisou de ajuda de outra pessoa</b> e não deu para medir. Conta como hipo nível 3. Se mediu, lance a glicemia e marque "Precisou de ajuda".</p>
+            </div>
+            <div class="quando">
+                <label class="campo-quando"><svg class="i"><use href="#i-calendario"/></svg><span id="hipo-data-texto">Hoje</span><input id="hipo-data" type="date" aria-label="Data"></label>
+                <label class="campo-quando"><svg class="i"><use href="#i-relogio"/></svg><span id="hipo-hora-texto">--:--</span><input id="hipo-hora" type="time" aria-label="Hora aproximada"></label>
+            </div>
+            <div class="cartao">
+                <p class="rotulo-campo">O que tomou para tratar? (opcional)</p>
+                <div id="hipo-atalhos" class="rolo" aria-label="Atalhos do tratamento"></div>
+                <label class="campo"><span>Tratamento</span><input id="hipo-tratamento" type="text" maxlength="200" placeholder="Ex.: suco e glucagon"></label>
+                <p class="rotulo-campo">Sentiu os sintomas?</p>
+                <div id="hipo-sintomas" class="segmentos" role="radiogroup" aria-label="Sentiu os sintomas?"></div>
+            </div>
+            <div class="cartao">
+                <label class="campo"><span>Observação (opcional)</span><textarea id="hipo-observacao" maxlength="500" rows="2" placeholder="Ex.: de madrugada, depois de correr à tarde"></textarea></label>
+            </div>
+            <p id="hipo-erro" class="erro" role="alert"></p>
+            <div class="rodape-fixo"><button type="button" id="botao-enviar-hipo" class="botao principal"><svg class="i"><use href="#i-cadeado"/></svg>Enviar</button></div>
         </section>
 
         <!-- Insulina -->
@@ -372,6 +424,10 @@
                     <span id="avisos-estado" class="selo">Desligados</span></div>
                 <button type="button" id="botao-ativar-avisos" class="botao-sec"><svg class="i"><use href="#i-sino"/></svg>Ativar lembretes e alertas</button>
             </div>
+            <div id="ajustes-monitores" class="cartao" hidden>
+                <div class="aj"><span class="bola bola-azul"><svg class="i"><use href="#i-pessoas"/></svg></span>
+                    <span class="txt"><b>Quem acompanha você</b><span id="ajustes-monitores-texto"></span></span></div>
+            </div>
             <div class="cartao">
                 <div class="aj"><span class="bola bola-menta"><svg class="i"><use href="#i-faceid"/></svg></span>
                     <span class="txt"><b>Face ID</b><span>Bloqueia sozinho depois de 1 minuto fora da tela.</span></span>
@@ -381,6 +437,96 @@
             <button type="button" id="botao-desparear" class="link-perigo"><svg class="i"><use href="#i-sair"/></svg>Desconectar este iPhone</button>
             <p class="dica centro">Desconectar apaga as chaves deste iPhone; revogue também no computador. As medições saem daqui cifradas e só o seu computador consegue abrir.</p>
         </section>
+
+        <!-- Monitor (etapa 22): Agora -->
+        <section id="tela-monitor" class="tela" hidden>
+            <div id="monitor-heroi" class="heroi heroi-monitor">
+                <div class="heroi-topo">
+                    <img src="icones/logo-claro.svg" alt="Medaz" class="logo-heroi">
+                    <button type="button" class="redondo claro" data-ir="monitor-ajustes" aria-label="Ajustes"><svg class="i"><use href="#i-ajustes"/></svg></button>
+                </div>
+                <p class="acompanha"><svg class="i"><use href="#i-pessoas"/></svg>Acompanhando <b id="monitor-nome"></b></p>
+                <div class="estado-monitor">
+                    <span id="monitor-selo" class="selo-monitor"></span>
+                    <div>
+                        <h1 id="monitor-titulo"></h1>
+                        <p id="monitor-valor" class="valor-monitor" hidden><b id="monitor-valor-numero"></b><span>mg/dL</span></p>
+                        <p id="monitor-texto" class="texto-monitor"></p>
+                    </div>
+                </div>
+            </div>
+            <div class="folha">
+                <p id="monitor-rede" class="aviso" role="status" hidden></p>
+                <div id="monitor-sem-avisos" class="cartao" hidden>
+                    <div class="aj"><span class="bola bola-vermelha"><svg class="i"><use href="#i-sino"/></svg></span>
+                        <span class="txt"><b>Alertas desligados neste iPhone</b><span>Sem eles, uma hipo só aparece quando você abrir o Medaz.</span></span></div>
+                    <button type="button" id="botao-ativar-avisos-monitor-inicio" class="botao principal"><svg class="i"><use href="#i-sino"/></svg>Ativar os alertas</button>
+                </div>
+                <a id="monitor-ligar" class="botao principal" hidden><svg class="i"><use href="#i-telefone"/></svg><span id="monitor-ligar-texto">Ligar</span></a>
+                <div id="monitor-guia-hipo" class="cartao guia" hidden>
+                    <h2><svg class="i"><use href="#i-alerta"/></svg>Hipo: o que fazer</h2>
+                    <div class="item"><span class="n">1</span><span><b>Acordado e conseguindo engolir</b>15 g de açúcar rápido (meio copo de suco, 1 colher de sopa de açúcar). Medir de novo em 15 min.</span></div>
+                    <div class="item urgente"><span class="n">2</span><span><b>Não engole, muito confuso ou desmaiado</b>Nada pela boca. Glucagon, se houver, e ligar 192 (SAMU).</span></div>
+                    <p id="monitor-guia-rodape" class="rodape-guia"></p>
+                </div>
+                <div id="monitor-guia-alta" class="cartao guia" hidden>
+                    <h2><svg class="i"><use href="#i-alerta"/></svg>Glicemia muito alta</h2>
+                    <div class="item"><span class="n">1</span><span><b>Vale o plano do médico</b>Para a glicemia muito alta, siga o que foi combinado com o médico.</span></div>
+                    <div class="item urgente"><span class="n">2</span><span><b>Com náusea, vômito ou mal-estar</b>Procurar atendimento.</span></div>
+                    <p class="rodape-guia">O Medaz não sugere dose de insulina.</p>
+                </div>
+                <h2 class="secao">Últimas</h2>
+                <ul id="monitor-recentes" class="cartao lista"></ul>
+                <p id="monitor-origem" class="dica centro"></p>
+            </div>
+        </section>
+
+        <!-- Monitor: histórico -->
+        <section id="tela-monitor-historico" class="tela tela-solta" hidden>
+            <header class="cab"><h1>Histórico</h1><span id="monitor-historico-nome" class="data-cab"></span></header>
+            <div id="monitor-abas" class="segmentos" role="radiogroup" aria-label="Histórico"></div>
+            <div id="monitor-contagens" class="numeros"></div>
+            <div id="monitor-lista"></div>
+            <p id="monitor-historico-dica" class="dica centro"></p>
+        </section>
+
+        <!-- Monitor: ajustes -->
+        <section id="tela-monitor-ajustes" class="tela tela-solta" hidden>
+            <header class="cab"><h1>Ajustes</h1><button type="button" data-ir="monitor" class="redondo" aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button></header>
+            <div class="cartao">
+                <div class="aj"><span class="bola bola-verde"><svg class="i"><use href="#i-pessoas"/></svg></span>
+                    <span class="txt"><b id="monitor-conexao-titulo">Acompanhando</b><span id="monitor-conexao-texto"></span></span></div>
+                <button type="button" id="botao-atualizar-monitor" class="botao-sec"><svg class="i"><use href="#i-historico"/></svg>Atualizar agora</button>
+            </div>
+            <div class="cartao">
+                <div class="aj"><span class="bola bola-vermelha"><svg class="i"><use href="#i-sino"/></svg></span>
+                    <span class="txt"><b>Alertas</b><span>Chegam na hora, mesmo com o Medaz fechado. O texto é montado aqui; o Google só manda o sinal.</span></span>
+                    <span id="monitor-avisos-estado" class="selo">Desligados</span></div>
+                <button type="button" id="botao-ativar-avisos-monitor" class="botao-sec"><svg class="i"><use href="#i-sino"/></svg>Ativar os alertas</button>
+            </div>
+            <div class="cartao">
+                <p class="rotulo-campo">O que chega aqui</p>
+                <ul id="monitor-opcoes" class="lista-simples"></ul>
+                <p id="monitor-opcoes-dica" class="dica"></p>
+            </div>
+            <div class="cartao">
+                <div class="aj"><span class="bola bola-azul"><svg class="i"><use href="#i-olho-off"/></svg></span>
+                    <span class="txt"><b>Valor na notificação</b><span>Desligado, a notificação diz só "Alerta do Medaz" e o valor aparece depois do Face ID.</span></span></div>
+                <button type="button" id="botao-mostrar-valor" class="botao-sec" aria-pressed="true">Mostrando o valor</button>
+            </div>
+            <div class="cartao">
+                <label class="campo"><span id="monitor-telefone-rotulo">Telefone para ligar (opcional)</span><input id="monitor-telefone" type="tel" maxlength="20" autocomplete="tel" placeholder="Ex.: 82 99999-0000"></label>
+                <button type="button" id="botao-salvar-telefone" class="botao-sec">Salvar o telefone</button>
+            </div>
+            <div class="cartao">
+                <div class="aj"><span class="bola bola-menta"><svg class="i"><use href="#i-faceid"/></svg></span>
+                    <span class="txt"><b>Face ID</b><span>Bloqueia sozinho depois de 1 minuto fora da tela.</span></span>
+                    <span class="selo ligado">Ligado</span></div>
+                <button type="button" id="botao-bloquear-monitor" class="botao-sec"><svg class="i"><use href="#i-cadeado"/></svg>Bloquear agora</button>
+            </div>
+            <button type="button" id="botao-parar-monitor" class="link-perigo"><svg class="i"><use href="#i-sair"/></svg>Parar de acompanhar</button>
+            <p class="dica centro">Parar apaga as chaves deste iPhone. Peça também para revogar no computador (Celular → Monitor).</p>
+        </section>
     </main>
 
     <div id="aviso-flutuante" class="aviso-flutuante" role="status" hidden></div>
@@ -389,6 +535,10 @@
         <button type="button" data-ir="inicio" class="ativa"><svg class="i"><use href="#i-casa"/></svg><span>Início</span></button>
         <button type="button" data-ir="medicao" class="fab" aria-label="Nova glicemia"><svg class="i"><use href="#i-mais"/></svg></button>
         <button type="button" data-ir="hoje"><svg class="i"><use href="#i-calendario"/></svg><span>Hoje</span></button>
+    </nav>
+    <nav id="barra-monitor" class="barra barra-monitor" hidden>
+        <button type="button" data-ir="monitor" class="ativa"><svg class="i"><use href="#i-casa"/></svg><span>Agora</span></button>
+        <button type="button" data-ir="monitor-historico"><svg class="i"><use href="#i-historico"/></svg><span>Histórico</span></button>
     </nav>
 </body>
 </html>

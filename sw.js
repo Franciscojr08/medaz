@@ -3,11 +3,15 @@
  * mostra os lembretes e alertas. O push chega vazio: o texto é decidido aqui
  * (avisos.js) com os dados do próprio iPhone. Nunca guarda pedidos ao Apps
  * Script. VERSAO é trocada pela montagem a cada mudança.
+ *
+ * No Monitor (etapa 22), o push também chega vazio: aqui se buscam os alertas com a chave
+ * do Monitor (guardada fora do Face ID, como combinado), abrem-se e decide-se o texto
+ * (monitor.js). Sem a chave ou sem internet, um aviso curto sem dado de saúde.
  */
-importScripts('avisos.js');
+importScripts('avisos.js', 'monitor.js');
 
-const VERSAO = 'medaz-7ff8dfff3179';
-const ARQUIVOS = ["./","./app.css","./app.js","./armazenamento.js","./avisos.js","./camera.js","./cofre.js","./cripto.js","./envio.js","./faixas.js","./fila.js","./icones/icone-180.png","./icones/icone-192.png","./icones/icone-512.png","./icones/logo-claro.svg","./icones/logo.svg","./icones/nome-claro.svg","./icones/simbolo-claro.svg","./icones/simbolo.svg","./index.html","./manifest.webmanifest","./periodos.js","./registros.js","./vendor/jsQR.js"];
+const VERSAO = 'medaz-f89897c29e1a';
+const ARQUIVOS = ["./","./app.css","./app.js","./armazenamento.js","./avisos.js","./camera.js","./cofre.js","./cripto.js","./envio.js","./faixas.js","./fila.js","./icones/icone-180.png","./icones/icone-192.png","./icones/icone-512.png","./icones/logo-claro.svg","./icones/logo.svg","./icones/nome-claro.svg","./icones/simbolo-claro.svg","./icones/simbolo.svg","./index.html","./manifest.webmanifest","./monitor.js","./periodos.js","./registros.js","./vendor/jsQR.js"];
 
 self.addEventListener('install', (evento) => {
     evento.waitUntil(caches.open(VERSAO).then((cache) => cache.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
@@ -58,8 +62,45 @@ function gravar(b, chave, valor) {
     });
 }
 
+/** O push do Monitor: busca e abre os alertas, avisa o novo (ou o "sem medição desde a hipo"). */
+async function avisoDoMonitor(b) {
+    const generico = { tag: 'medaz-monitor', titulo: 'Alerta do Medaz', corpo: 'Toque para ver.' };
+    try {
+        const chaves = await ler(b, 'monitorChaves');
+        const canal = await ler(b, 'canal');
+        const endereco = await ler(b, 'endereco');
+        if (!chaves?.cifra || !chaves?.assinatura || !canal || !endereco) return generico;
+        const r = await self.MedazMonitor.buscar({ buscar: (url, opcoes) => self.fetch(url, opcoes), endereco, chaveDeCifra: chaves.cifra, chaveDeAssinatura: chaves.assinatura, canal });
+        if (!r.ok) return generico;
+        const { aviso, avisados } = self.MedazMonitor.avisoDoMonitor({
+            alertas: r.alertas,
+            avisados: (await ler(b, 'monitorAvisados')) ?? [],
+            resumo: r.resumo,
+            agora: Date.now(),
+            mostrarValor: (await ler(b, 'monitorMostrarValor')) !== false,
+        });
+        await gravar(b, 'monitorAvisados', avisados);
+        await gravar(b, 'monitorContato', Date.now());
+
+        return aviso;
+    } catch {
+        return generico;
+    }
+}
+
 self.addEventListener('push', (evento) => {
     evento.waitUntil((async () => {
+        try {
+            const b = await banco();
+            if ((await ler(b, 'modo')) === 'monitor') {
+                const aviso = await avisoDoMonitor(b);
+                await self.registration.showNotification(aviso.titulo, { body: aviso.corpo, tag: aviso.tag, icon: 'icones/icone-192.png', badge: 'icones/icone-192.png' });
+
+                return;
+            }
+        } catch {
+            // segue como o iPhone de quem mede
+        }
         let resultado = { avisos: [{ tag: 'medaz', titulo: 'Medaz', corpo: 'Hora de conferir a sua glicemia.' }], avisados: [], vencidos: [] };
         try {
             const b = await banco();

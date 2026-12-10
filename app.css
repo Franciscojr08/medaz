@@ -263,3 +263,71 @@ body.coberto main, body.coberto .barra, body.coberto .aviso-flutuante { visibili
 /* Canetas abertas (etapa 20): a lista do computador com o "acabou" de cada uma. */
 .lista .acabou { flex: none; border: 1px solid var(--linha); background: var(--branco); border-radius: 12px; padding: 8px 12px; font: inherit; font-size: 14px; font-weight: 700; color: var(--tinta); }
 .lista .txt small.atencao { color: #9a3412; font-weight: 600; }
+
+/* ---------- hipo: as perguntas e a hipo sem medição (etapa 22) ---------- */
+.aviso-monitor { display: flex; gap: 8px; align-items: flex-start; margin: 2px 0 0; font-size: 13.5px; font-weight: 600; color: #075985; background: #e0f2fe; border-radius: 12px; padding: 10px 12px; line-height: 1.4; }
+.aviso-monitor svg.i { width: 18px; height: 18px; flex: none; }
+.aviso-nivel3 p { margin: 0; font-size: 14px; line-height: 1.45; }
+.opcao-monitor .botao-sec { margin-top: 2px; }
+
+/* ---------- Monitor: o iPhone de quem acompanha (etapa 22) ---------- */
+.heroi-monitor { padding-bottom: 60px; transition: background .3s; }
+.heroi-monitor.hipo { background: linear-gradient(165deg, #7f1d1d 0%, #b91c1c 100%); }
+.heroi-monitor.alta { background: linear-gradient(165deg, #7c2d12 0%, #c2410c 100%); }
+.heroi-monitor.neutro { background: linear-gradient(165deg, #1e3a44 0%, #3b5960 100%); }
+.acompanha { display: flex; align-items: center; gap: 7px; margin: 10px 0 0; font-size: 14px; opacity: .88; }
+.acompanha svg.i { width: 18px; height: 18px; }
+.estado-monitor { display: flex; gap: 14px; align-items: flex-start; margin-top: 16px; }
+.selo-monitor { width: 54px; height: 54px; border-radius: 18px; background: rgba(255, 255, 255, .16); display: grid; place-items: center; flex: none; }
+.selo-monitor svg.i { width: 30px; height: 30px; stroke-width: 2.4; }
+.estado-monitor h1 { margin: 2px 0 0; font-size: 25px; line-height: 1.15; letter-spacing: -.3px; }
+.valor-monitor { margin: 6px 0 0; display: flex; align-items: baseline; gap: 6px; }
+.valor-monitor b { font-size: 58px; font-weight: 800; letter-spacing: -1.5px; line-height: 1; }
+.valor-monitor span { font-size: 16px; font-weight: 600; opacity: .85; }
+.texto-monitor { margin: 6px 0 0; font-size: 15px; line-height: 1.4; opacity: .92; }
+#tela-monitor .folha { display: flex; flex-direction: column; gap: 12px; }
+#tela-monitor .folha .secao { margin-top: 6px; margin-bottom: -2px; }
+a.botao { text-decoration: none; }
+.guia h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 17px; color: #991b1b; }
+.guia h2 svg.i { width: 20px; height: 20px; }
+.guia .item { display: flex; gap: 12px; align-items: flex-start; font-size: 14.5px; line-height: 1.4; }
+.guia .item b { display: block; font-size: 15px; margin-bottom: 2px; }
+.guia .n { width: 28px; height: 28px; border-radius: 50%; background: #fde8e8; color: #991b1b; font-weight: 800; display: grid; place-items: center; flex: none; }
+.guia .item.urgente { background: #fef2f2; border-radius: 12px; padding: 10px; margin: 0 -6px; }
+.guia .item.urgente .n { background: #b91c1c; color: #fff; }
+.guia .rodape-guia { margin: 0; font-size: 13px; color: var(--suave); }
+#monitor-guia-alta h2 { color: #9a3412; }
+#monitor-guia-alta .n { background: #fde7dc; color: #9a3412; }
+#monitor-guia-alta .item.urgente { background: #fff7ed; }
+#monitor-guia-alta .item.urgente .n { background: #c2410c; color: #fff; }
+
+/* histórico */
+.hist-mes { font-size: 12.5px; font-weight: 700; color: var(--suave); text-transform: uppercase; letter-spacing: .6px; margin: 14px 2px 8px; }
+.hist { background: var(--branco); border-radius: 16px; padding: 11px 12px; display: flex; gap: 12px; margin-bottom: 8px; box-shadow: 0 1px 2px rgba(13, 59, 69, .06); }
+.hist .dia { width: 40px; text-align: center; flex: none; border-right: 1px solid #e3ecea; padding-right: 10px; }
+.hist .dia b { font-size: 20px; display: block; line-height: 1.1; }
+.hist .dia small { font-size: 11px; color: var(--suave); font-weight: 700; text-transform: uppercase; }
+.hist .meio { flex: 1; min-width: 0; }
+.hist .l1 { display: flex; align-items: baseline; gap: 4px; font-weight: 700; font-size: 14px; }
+.hist .l1 .v { font-size: 20px; color: var(--hipo); font-weight: 800; }
+.hist .l1 .v.alta { color: var(--muito); }
+.hist .l1 .v.sem { font-size: 15px; color: var(--tinta); }
+.hist .l2 { font-size: 12.5px; color: var(--suave); margin-top: 2px; line-height: 1.35; }
+.etiquetas { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.etq { font-size: 11.5px; font-weight: 700; border-radius: 99px; padding: 3px 8px 3px 6px; display: inline-flex; gap: 4px; align-items: center; }
+.etq svg.i { width: 13px; height: 13px; stroke-width: 2.6; }
+.etq.n2 { background: #7f1d1d; color: #fff; }
+.etq.n3 { background: #fde8e8; color: #991b1b; box-shadow: inset 0 0 0 1px #f5b5b5; }
+.etq.sem { background: #ede9fe; color: #5b21b6; }
+.etq.semmed { background: #eef2f3; color: #475569; }
+.etq.alta { background: #fde7dc; color: #9a3412; }
+#tela-monitor-historico .segmentos { margin-bottom: 12px; }
+#monitor-contagens { margin-bottom: 4px; }
+
+/* ajustes do Monitor */
+.lista-simples { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.lista-simples li { display: flex; gap: 8px; align-items: flex-start; font-size: 14.5px; line-height: 1.35; }
+.lista-simples li svg.i { width: 18px; height: 18px; flex: none; stroke-width: 2.6; margin-top: 1px; }
+.lista-simples li.ligada svg.i { color: var(--alvo); }
+.lista-simples li.desligada { color: var(--suave); }
+#botao-mostrar-valor[aria-pressed="false"] { color: var(--suave); }
