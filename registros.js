@@ -42,6 +42,8 @@ export const TIPOS_DE_MARCADOR = {
     doente: 'Doente ou com febre', estresse: 'Estresse', alcool: 'Bebida alcoólica',
     sono_ruim: 'Dormiu mal', rotina_diferente: 'Rotina diferente (viagem, festa)', outro: 'Outro',
 };
+/** Validade da caneta depois de aberta (etapa 20), igual ao CanetaService do PC: 28 dias, de 1 a 90. */
+export const VALIDADE_DA_CANETA = 28;
 const PERIODOS = ['jejum', 'depois_cafe', 'antes_almoco', 'depois_almoco', 'antes_jantar', 'depois_jantar'];
 
 const dois = (n) => String(n).padStart(2, '0');
@@ -192,6 +194,58 @@ export function marcador({ data, tipo, observacao: obs, marcado = true }, agora 
     else if (marcado && tipo === 'outro' && !o) erros.observacao = 'Escreva o que houve de diferente no dia.';
 
     return resultado(erros, { data, tipo, marcado: marcado === true, observacao: marcado && o ? o : undefined });
+}
+
+/** "Y-m-d" válido, de 2000 em diante e não depois de `hoje`. */
+function diaValido(data, hoje) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(data ?? '');
+    if (!m || new Date(+m[1], +m[2] - 1, +m[3]).getDate() !== +m[3] || +m[1] < 2000) return 'invalido';
+
+    return data > hoje ? 'futuro' : null;
+}
+
+/**
+ * A caneta (ou refil) de insulina (etapa 20), igual ao CanetaService do PC: `abrir`
+ * (tipo, nome e apelido opcionais, o dia em que abriu e a validade de 1 a 90 dias) ou
+ * `acabou` (o id e o dia em que abriu, os do resumo, e o dia em que acabou).
+ */
+export function caneta({ acao, tipo, nome, apelido, abertaEm, validade, id, em }, agora = new Date()) {
+    const erros = {};
+    const hoje = `${agora.getFullYear()}-${dois(agora.getMonth() + 1)}-${dois(agora.getDate())}`;
+    if (acao === 'acabou') {
+        if (!Number.isInteger(id) || id < 1) erros.id = 'Escolha a caneta que acabou.';
+        if (diaValido(abertaEm, hoje) === 'invalido') erros.id = 'Escolha a caneta que acabou.';
+        const dia = diaValido(em, hoje);
+        if (dia) erros.em = dia === 'futuro' ? 'O dia em que acabou não pode ficar no futuro.' : 'Informe o dia em que acabou.';
+
+        return resultado(erros, { acao, id, aberta_em: abertaEm, em });
+    }
+    if (acao !== 'abrir') return { ok: false, erros: { acao: 'Diga se abriu ou se acabou.' } };
+    if (!(tipo in TIPOS_DE_INSULINA)) erros.tipo = 'Escolha o tipo de insulina.';
+    const n = texto(nome, 60);
+    if (n === null) erros.nome = 'O nome da insulina pode ter até 60 caracteres.';
+    const a = texto(apelido, 40);
+    if (a === null) erros.apelido = 'O apelido pode ter até 40 caracteres.';
+    const dia = diaValido(abertaEm, hoje);
+    if (dia) erros.abertaEm = dia === 'futuro' ? 'O dia em que abriu não pode ficar no futuro.' : 'Informe o dia em que abriu.';
+    const dias = /^\d{1,2}$/.test(String(validade ?? '').trim()) ? Number(validade) : NaN;
+    if (!(dias >= 1 && dias <= 90)) erros.validade = 'Informe de 1 a 90 dias.';
+
+    return resultado(erros, { acao, tipo, insulina: n || undefined, apelido: a || undefined, aberta_em: abertaEm, validade_dias: dias });
+}
+
+/**
+ * O nome da insulina ao trocar o tipo (etapa 20): o nome do novo tipo, se o campo estava
+ * vazio ou com o nome do outro; o que a pessoa escreveu fica.
+ *
+ * @param {string} atual o que está no campo
+ * @param {{rapida?: string, basal?: string}|null|undefined} nomes os do resumo do computador
+ */
+export function nomeAoTrocarTipo(atual, nomes, de, para) {
+    const nome = (tipo) => (typeof nomes?.[tipo] === 'string' ? nomes[tipo] : '');
+    const limpo = String(atual ?? '').trim();
+
+    return de !== para && (limpo === '' || limpo === nome(de)) ? nome(para) : String(atual ?? '');
 }
 
 function glicemia(valor) {

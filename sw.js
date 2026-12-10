@@ -6,7 +6,7 @@
  */
 importScripts('avisos.js');
 
-const VERSAO = 'medaz-6d2e07fb2dda';
+const VERSAO = 'medaz-7ff8dfff3179';
 const ARQUIVOS = ["./","./app.css","./app.js","./armazenamento.js","./avisos.js","./camera.js","./cofre.js","./cripto.js","./envio.js","./faixas.js","./fila.js","./icones/icone-180.png","./icones/icone-192.png","./icones/icone-512.png","./icones/logo-claro.svg","./icones/logo.svg","./icones/nome-claro.svg","./icones/simbolo-claro.svg","./icones/simbolo.svg","./index.html","./manifest.webmanifest","./periodos.js","./registros.js","./vendor/jsQR.js"];
 
 self.addEventListener('install', (evento) => {

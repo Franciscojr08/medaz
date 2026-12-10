@@ -209,6 +209,7 @@
                 <div id="medicao-insulina-tipo" class="segmentos" role="radiogroup" aria-label="Tipo de insulina"></div>
                 <div id="medicao-insulina-finalidade" class="segmentos" role="radiogroup" aria-label="Finalidade da rápida"></div>
                 <label class="campo"><span>Unidades</span><input id="medicao-insulina-unidades" type="text" inputmode="decimal" placeholder="Ex.: 6"></label>
+                <label class="campo"><span>Nome da insulina (opcional)</span><input id="medicao-insulina-nome" type="text" maxlength="60"></label>
                 <p class="rotulo-campo">Local (opcional)</p>
                 <div id="medicao-insulina-local" class="rolo" role="radiogroup" aria-label="Local da aplicação"></div>
                 <p class="dica">O Medaz só registra a dose que você aplicou.</p>
@@ -256,6 +257,7 @@
             <div class="cartao">
                 <p class="rotulo-campo">Insulina rápida</p>
                 <label class="campo"><span>Unidades</span><input id="refeicao-unidades" type="text" inputmode="decimal" placeholder="Ex.: 4"></label>
+                <label class="campo"><span>Nome da insulina (opcional)</span><input id="refeicao-nome" type="text" maxlength="60"></label>
                 <div id="refeicao-momento" class="segmentos" role="radiogroup" aria-label="Quando aplicou"></div>
                 <div id="refeicao-correcao" class="segmentos" role="radiogroup" aria-label="Correção junto"></div>
                 <p class="rotulo-campo">Local (opcional)</p>
@@ -294,6 +296,7 @@
             <p class="rotulo-campo">Local (opcional)</p>
             <div id="insulina-local" class="rolo" role="radiogroup" aria-label="Local da aplicação"></div>
             <label class="campo"><span>Nome da insulina (opcional)</span><input id="insulina-nome" type="text" maxlength="60"></label>
+            <button type="button" id="ir-canetas" class="botao-sec" data-ir="canetas" hidden><svg class="i"><use href="#i-seringa"/></svg>Canetas abertas: abri uma ou acabou</button>
             <div id="insulina-repetida" class="cartao repetida" role="alert" hidden>
                 <p id="insulina-repetida-texto"></p>
                 <p class="dica">Se aplicou duas vezes, siga a orientação do seu médico para esse caso.</p>
@@ -304,6 +307,24 @@
             </div>
             <p id="insulina-erro" class="erro" role="alert"></p>
             <div class="rodape-fixo"><button type="button" id="botao-enviar-insulina" class="botao principal"><svg class="i"><use href="#i-cadeado"/></svg>Enviar</button></div>
+        </section>
+
+        <!-- Canetas abertas (etapa 20): abrir uma caneta ou refil e marcar a que acabou -->
+        <section id="tela-canetas" class="tela tela-solta com-rodape" hidden>
+            <header class="cab"><h1>Canetas abertas</h1><button type="button" data-ir="insulina" class="redondo" aria-label="Voltar"><svg class="i"><use href="#i-x"/></svg></button></header>
+            <ul id="canetas-lista" class="cartao lista"></ul>
+            <p class="dica">A insulina aberta perde a validade em semanas; a bula diz quantos dias. A lista vem do computador: o que sair daqui aparece nela depois que ele sincronizar.</p>
+            <h2 class="secao">Abri uma caneta</h2>
+            <div class="cartao">
+                <div id="caneta-tipo" class="segmentos" role="radiogroup" aria-label="Tipo de insulina"></div>
+                <label class="campo"><span>Insulina (opcional)</span><input id="caneta-nome" type="text" maxlength="60" placeholder="Ex.: Glargina"></label>
+                <label class="campo"><span>Apelido (opcional)</span><input id="caneta-apelido" type="text" maxlength="40" placeholder="Ex.: da mochila"></label>
+                <label class="campo"><span>Aberta em</span><input id="caneta-data" type="date"></label>
+                <label class="campo"><span>Validade depois de aberta (dias)</span><input id="caneta-validade" type="text" inputmode="numeric" maxlength="2"></label>
+                <p class="dica">Confira a validade na bula.</p>
+            </div>
+            <p id="caneta-erro" class="erro" role="alert"></p>
+            <div class="rodape-fixo"><button type="button" id="botao-enviar-caneta" class="botao principal"><svg class="i"><use href="#i-cadeado"/></svg>Registrar a caneta</button></div>
         </section>
 
         <!-- Atividade -->

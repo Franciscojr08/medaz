@@ -9,7 +9,7 @@
  */
 
 const VERSAO = 1;
-export const TIPOS = ['medicao', 'insulina', 'atividade', 'refeicao', 'marcador', 'pareamento', 'resumo'];
+export const TIPOS = ['medicao', 'insulina', 'atividade', 'refeicao', 'marcador', 'caneta', 'pareamento', 'resumo'];
 const texto = new TextEncoder();
 const leitor = new TextDecoder();
 

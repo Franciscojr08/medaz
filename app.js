@@ -12,7 +12,8 @@
  * index.html, nada inline (CSP) e nenhum dado técnico na tela. Desde a etapa 14 a
  * glicemia é só digitada (a foto do visor saiu) e a refeição junta o que comeu, a
  * glicemia antes e a insulina num envelope só. Na etapa 17 vieram o tratamento da
- * hipo, o local da aplicação, a pergunta da basal repetida e os marcadores do dia.
+ * hipo, o local da aplicação, a pergunta da basal repetida e os marcadores do dia. Na
+ * etapa 20, o nome das insulinas vem preenchido e as canetas abertas se lançam daqui.
  */
 import { base64url, chaveDeCifra, chaveHmac, cifrar, codigoDeConferencia, deBase64url, decifrar, lerPacoteDePareamento } from './cripto.js';
 import { abrir, chaveDoCofre, criarChaveDeAcesso, mensagemDoCofre, pedirFaceId, salNovo, selar, suportaChaveDeAcesso } from './cofre.js';
@@ -51,6 +52,7 @@ const estado = {
     refeicao: { tipo: 'almoco', escolhido: false, momento: 'antes', correcao: 'nao', insulinaEm: null, horaTocada: false, local: null, candidatas: [], ultima: null, ultimaTocada: false },
     insulina: { periodo: null, sugerido: null, tipo: 'rapida', finalidade: 'refeicao', local: null },
     marcadosHoje: new Set(), // os marcadores do dia já marcados (resumo do computador + o que saiu daqui)
+    caneta: { tipo: 'basal' },
     atividade: { tipo: 'caminhada', intensidade: 'moderada' },
     pararQr: null,
     enviando: false,
@@ -156,6 +158,18 @@ function opcoesDePeriodo(sugerido) {
     return [...primeiro, ...ativos.filter(([chave]) => chave !== sugerido), [null, 'Avulsa']];
 }
 
+/** O nome da insulina do tipo (etapa 20): o de Tratamento e metas ou o da última dose, pelo resumo. */
+function nomeDaInsulina(tipo) {
+    const nome = estado.resumo?.insulinas?.[tipo];
+
+    return typeof nome === 'string' ? nome : '';
+}
+
+/** Ao trocar o tipo, troca o nome se o campo ainda tinha o do outro tipo (ou nada). */
+function trocarNome(campo, de, para) {
+    campo.value = registros.nomeAoTrocarTipo(campo.value, estado.resumo?.insulinas, de, para);
+}
+
 function sugestao(momento) {
     return sugerirComAcompanhamentos(momento, estado.periodos, estado.acompanhamentos);
 }
@@ -186,6 +200,7 @@ function mostrar(nome) {
     if (nome === 'hoje') mostrarHoje();
     if (nome === 'ajustes') mostrarAjustes();
     if (nome === 'insulina') abrirInsulina();
+    if (nome === 'canetas') abrirCanetas();
     if (nome === 'atividade') abrirAtividade();
     if (nome === 'refeicao') abrirRefeicao();
     if (nome === 'medicao' && !$('medicao-valor').dataset.aberta) abrirMedicao();
@@ -747,6 +762,7 @@ function abrirMedicao() {
     preencherAgora('medicao');
     const sugerido = sugestao(new Date());
     estado.medicao = { periodo: sugerido, escolhido: false, sugerido, tipo: tipoDeInsulinaProvavel(new Date(), estado.resumo?.basal_habitual), finalidade: 'refeicao', local: null };
+    $('medicao-insulina-nome').value = nomeDaInsulina(estado.medicao.tipo);
     desenharPeriodosDaMedicao();
     desenharTipoDaMedicao();
     previaDaFaixa();
@@ -763,6 +779,7 @@ function desenharPeriodosDaMedicao() {
 
 function desenharTipoDaMedicao() {
     desenharEscolhas($('medicao-insulina-tipo'), Object.entries(registros.TIPOS_DE_INSULINA), estado.medicao.tipo, (valor) => {
+        trocarNome($('medicao-insulina-nome'), estado.medicao.tipo, valor);
         estado.medicao.tipo = valor;
         desenharTipoDaMedicao();
     });
@@ -833,7 +850,7 @@ async function enviarMedicao() {
     const r = registros.medicao({ momento, valor: $('medicao-valor').value, periodo, observacao: $('medicao-observacao').value, tratamento: $('medicao-tratamento').value, hipo: estado.metas.hipo });
     let dose = null;
     if (!$('bloco-dose').hidden && $('medicao-insulina-unidades').value.trim() !== '') {
-        dose = registros.insulina({ momento, tipo: estado.medicao.tipo, unidades: $('medicao-insulina-unidades').value, periodo: periodo ?? undefined, finalidade: estado.medicao.finalidade, local: estado.medicao.local });
+        dose = registros.insulina({ momento, tipo: estado.medicao.tipo, unidades: $('medicao-insulina-unidades').value, nome: $('medicao-insulina-nome').value, periodo: periodo ?? undefined, finalidade: estado.medicao.finalidade, local: estado.medicao.local });
     }
     const erros = { ...(r.ok ? {} : r.erros), ...(dose && !dose.ok ? dose.erros : {}) };
     if (Object.keys(erros).length) {
@@ -885,6 +902,7 @@ function abrirRefeicao() {
     }
     preencherAgora('refeicao');
     for (const id of ['refeicao-descricao', 'refeicao-glicemia', 'refeicao-unidades', 'refeicao-observacao']) $(id).value = '';
+    $('refeicao-nome').value = nomeDaInsulina('rapida');
     $('refeicao-erro').textContent = '';
     abrirOpcional($('abrir-nota-refeicao'), $('bloco-nota-refeicao'), false);
     estado.refeicao = { tipo: sugerirRefeicao(new Date(), estado.periodos), escolhido: false, momento: 'antes', correcao: 'nao', insulinaEm: null, horaTocada: false, local: null, candidatas: [], ultima: null, ultimaTocada: false };
@@ -1016,6 +1034,7 @@ async function enviarRefeicao() {
         glicemia: $('refeicao-glicemia').value,
         unidades: $('refeicao-unidades').value,
         insulinaMomento: estado.refeicao.momento,
+        nome: $('refeicao-nome').value,
         correcao: estado.refeicao.correcao === 'sim',
         aplicadoEm: estado.refeicao.insulinaEm ? registros.momentoLocal(estado.refeicao.insulinaEm) : undefined,
         local: estado.refeicao.local,
@@ -1066,17 +1085,19 @@ async function enviarRefeicao() {
 function abrirInsulina() {
     preencherAgora('insulina');
     $('insulina-unidades').value = ''; // nunca vem preenchida: o Medaz não sugere dose
-    $('insulina-nome').value = '';
     $('insulina-erro').textContent = '';
     $('insulina-repetida').hidden = true;
     const agora = new Date();
     const sugerido = sugestao(agora);
     estado.insulina = { periodo: sugerido, sugerido, tipo: tipoDeInsulinaProvavel(agora, estado.resumo?.basal_habitual), finalidade: 'refeicao', local: null };
+    $('insulina-nome').value = nomeDaInsulina(estado.insulina.tipo);
+    $('ir-canetas').hidden = !canetasDisponiveis();
     desenharInsulina();
 }
 
 function desenharInsulina() {
     desenharEscolhas($('insulina-tipo'), Object.entries(registros.TIPOS_DE_INSULINA), estado.insulina.tipo, (valor) => {
+        trocarNome($('insulina-nome'), estado.insulina.tipo, valor);
         estado.insulina.tipo = valor;
         desenharInsulina();
     });
@@ -1121,6 +1142,121 @@ async function confirmarBasal(momento) {
         $('botao-repetida-sim').onclick = () => responder(true);
         $('botao-repetida-nao').onclick = () => responder(false);
     });
+}
+
+// ---------------------------------------------------------------- canetas --
+
+/** As canetas só se lançam daqui com o Apps Script que aceita o envelope delas (v9). */
+function canetasDisponiveis() {
+    return estado.resumo?.canetas_aceita === true;
+}
+
+const diaMes = (data) => `${data.slice(8, 10)}/${data.slice(5, 7)}`;
+
+/** A tela das canetas abertas (etapa 20): a lista do computador e o formulário de abrir. */
+async function abrirCanetas() {
+    if (!canetasDisponiveis()) {
+        aviso('Para lançar canetas pelo iPhone, atualize o Apps Script para a versão 9 no computador (Celular → iPhone) e sincronize.');
+        mostrar('insulina');
+
+        return;
+    }
+    $('caneta-erro').textContent = '';
+    $('caneta-apelido').value = '';
+    $('caneta-data').value = dataDe(new Date());
+    $('caneta-data').max = dataDe(new Date());
+    $('caneta-validade').value = String(registros.VALIDADE_DA_CANETA);
+    estado.caneta = { tipo: 'basal' };
+    $('caneta-nome').value = nomeDaInsulina('basal');
+    desenharTipoDaCaneta();
+    await desenharCanetas();
+}
+
+function desenharTipoDaCaneta() {
+    desenharEscolhas($('caneta-tipo'), Object.entries(registros.TIPOS_DE_INSULINA), estado.caneta.tipo, (valor) => {
+        trocarNome($('caneta-nome'), estado.caneta.tipo, valor);
+        estado.caneta.tipo = valor;
+        desenharTipoDaCaneta();
+    });
+}
+
+/**
+ * As abertas do resumo, sem as que já saíram daqui como "acabou", e por cima as abertas
+ * daqui que o computador ainda não publicou ("aguardando o computador").
+ */
+async function desenharCanetas() {
+    const locais = (await itensLocais()).filter((e) => e.tipo === 'caneta');
+    const acabaram = new Set(locais.filter((e) => e.caneta === 'acabou').map((e) => e.canetaId));
+    const gerado = Date.parse(String(estado.resumo?.gerado_em ?? '').replace(' ', 'T')) || 0;
+    const novas = locais.filter((e) => e.caneta === 'abrir' && (e.criado ?? 0) >= gerado);
+    const lista = $('canetas-lista');
+    lista.replaceChildren();
+    for (const nova of novas) {
+        const item = elemento('li');
+        const marca = elemento('span', 'marca');
+        marca.append(icone('seringa'));
+        const texto = elemento('span', 'txt', nova.rotulo);
+        texto.append(elemento('small', null, `Aberta em ${diaMes(nova.abertaEm)} · aguardando o computador`));
+        item.append(marca, texto);
+        lista.append(item);
+    }
+    for (const c of (estado.resumo?.canetas ?? []).filter((c) => Number.isInteger(c.id) && !acabaram.has(c.id))) {
+        const dias = Number(c.dias);
+        const item = elemento('li');
+        const marca = elemento('span', 'marca');
+        marca.append(icone(dias <= 3 ? 'alerta' : 'seringa'));
+        const texto = elemento('span', 'txt', c.rotulo);
+        const vence = dias < 0 ? `passou da validade em ${diaMes(c.vence_em)}` : dias === 0 ? 'vence hoje' : `vence em ${diaMes(c.vence_em)}`;
+        texto.append(elemento('small', dias <= 3 ? 'atencao' : null, `Aberta em ${diaMes(c.aberta_em ?? '')} · ${vence}`));
+        const botao = elemento('button', 'acabou', 'Acabou');
+        botao.type = 'button';
+        botao.setAttribute('aria-label', `A caneta ${c.rotulo} acabou ou foi descartada`);
+        botao.addEventListener('click', () => marcarQueAcabou(c, botao));
+        item.append(marca, texto, botao);
+        lista.append(item);
+    }
+    if (!lista.children.length) lista.append(elemento('li', 'vazio', 'Nenhuma caneta aberta registrada.'));
+}
+
+async function abrirUmaCaneta() {
+    const botao = $('botao-enviar-caneta');
+    if (botao.disabled) return;
+    const r = registros.caneta({
+        acao: 'abrir', tipo: estado.caneta.tipo, nome: $('caneta-nome').value, apelido: $('caneta-apelido').value,
+        abertaEm: $('caneta-data').value, validade: $('caneta-validade').value,
+    });
+    if (!r.ok) {
+        $('caneta-erro').textContent = Object.values(r.erros).join(' ');
+
+        return;
+    }
+    $('caneta-erro').textContent = '';
+    botao.disabled = true;
+    try {
+        const c = r.conteudo;
+        const rotulo = `${c.insulina ?? registros.TIPOS_DE_INSULINA[c.tipo]}${c.apelido ? ` (${c.apelido})` : ''}`;
+        await enfileirar('caneta', c, { resumo: `Abriu a caneta: ${rotulo}`, momento: registros.momentoLocal(new Date()), caneta: 'abrir', rotulo, abertaEm: c.aberta_em, criado: Date.now() });
+        aviso('Caneta guardada e cifrada. Enviando…');
+        mostrar('inicio');
+        enviarFila();
+    } finally {
+        botao.disabled = false;
+    }
+}
+
+async function marcarQueAcabou(c, botao) {
+    if (botao.disabled) return;
+    const r = registros.caneta({ acao: 'acabou', id: c.id, abertaEm: c.aberta_em, em: dataDe(new Date()) });
+    if (!r.ok) {
+        aviso(Object.values(r.erros).join(' '));
+
+        return;
+    }
+    botao.disabled = true;
+    await enfileirar('caneta', r.conteudo, { resumo: `Acabou a caneta: ${c.rotulo}`, momento: registros.momentoLocal(new Date()), caneta: 'acabou', canetaId: c.id, criado: Date.now() });
+    aviso('Guardado e cifrado. Enviando…');
+    await desenharCanetas();
+    enviarFila();
 }
 
 function abrirAtividade() {
@@ -1237,7 +1373,7 @@ function desenharGrafico(caixa, pontos) {
 function linhaDoDia(lista, { hora, rotulo, valor, faixa, tipo = 'medicao' }) {
     const item = elemento('li');
     const marca = elemento('span', `marca${faixa ? ` faixa-${faixa}` : ''}`);
-    marca.append(icone(tipo === 'insulina' ? 'seringa' : tipo === 'atividade' ? 'atividade' : tipo === 'refeicao' && !faixa ? 'talher' : ICONE_DA_FAIXA[faixa] ?? 'check'));
+    marca.append(icone(tipo === 'insulina' || tipo === 'caneta' ? 'seringa' : tipo === 'atividade' ? 'atividade' : tipo === 'refeicao' && !faixa ? 'talher' : ICONE_DA_FAIXA[faixa] ?? 'check'));
     const texto = elemento('span', 'txt', rotulo);
     texto.append(elemento('small', null, hora));
     item.append(marca, texto);
@@ -1381,6 +1517,8 @@ async function iniciar() {
     $('botao-enviar-insulina').addEventListener('click', () => enviarRegistro('insulina',
         (momento) => registros.insulina({ momento, tipo: estado.insulina.tipo, unidades: $('insulina-unidades').value, nome: $('insulina-nome').value, periodo: estado.insulina.periodo ?? undefined, finalidade: estado.insulina.finalidade, local: estado.insulina.local }),
         resumoDaDose));
+    $('botao-enviar-caneta').addEventListener('click', abrirUmaCaneta);
+    $('caneta-validade').addEventListener('input', () => { $('caneta-validade').value = $('caneta-validade').value.replace(/\D/g, '').slice(0, 2); });
     $('duracao-menos').addEventListener('click', () => passoDaDuracao(-5));
     $('duracao-mais').addEventListener('click', () => passoDaDuracao(5));
     $('botao-enviar-atividade').addEventListener('click', () => enviarRegistro('atividade',

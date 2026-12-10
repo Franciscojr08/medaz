@@ -259,3 +259,7 @@ body.coberto main, body.coberto .barra, body.coberto .aviso-flutuante { visibili
 .opcao-ultima input { width: 22px; height: 22px; margin: 1px 0 0; flex: none; accent-color: var(--principal); }
 .opcao-ultima > span { display: flex; flex-direction: column; gap: 2px; }
 .opcao-ultima small { color: var(--suave); font-size: 12.5px; }
+
+/* Canetas abertas (etapa 20): a lista do computador com o "acabou" de cada uma. */
+.lista .acabou { flex: none; border: 1px solid var(--linha); background: var(--branco); border-radius: 12px; padding: 8px 12px; font: inherit; font-size: 14px; font-weight: 700; color: var(--tinta); }
+.lista .txt small.atencao { color: #9a3412; font-weight: 600; }
