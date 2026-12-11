@@ -62,7 +62,7 @@ const estado = {
     hipo: { sintomas: null },
     insulina: { periodo: null, sugerido: null, tipo: 'rapida', finalidade: 'refeicao', local: null },
     marcadosHoje: new Set(), // os marcadores do dia já marcados (resumo do computador + o que saiu daqui)
-    caneta: { tipo: 'basal' },
+    caneta: { tipo: 'basal', dividida: false },
     atividade: { tipo: 'caminhada', intensidade: 'moderada' },
     pararQr: null,
     enviando: false,
@@ -263,6 +263,8 @@ async function atualizarInicio() {
         ? `${registros.TIPOS_DE_REFEICAO[sugerirRefeicao(new Date(), estado.periodos)]}: o que comeu, a glicemia e a insulina`
         : 'Disponível quando o computador confirmar o Apps Script na versão 7';
     desenharSituacao();
+    // Etapa 23: a hipo sem medição também sai do Início (com o Apps Script na versão 10).
+    $('inicio-hipo').hidden = !hipoSemMedicaoDisponivel();
     await desenharMarcadores();
     await atualizarEstadoDaFila();
 }
@@ -1752,9 +1754,12 @@ async function abrirCanetas() {
     $('caneta-data').value = dataDe(new Date());
     $('caneta-data').max = dataDe(new Date());
     $('caneta-validade').value = String(registros.VALIDADE_DA_CANETA);
-    estado.caneta = { tipo: 'basal' };
+    estado.caneta = { tipo: 'basal', dividida: false };
     $('caneta-nome').value = nomeDaInsulina('basal');
+    $('caneta-anterior').value = '';
+    $('caneta-desta').value = '';
     desenharTipoDaCaneta();
+    desenharDivisaoDaCaneta();
     await desenharCanetas();
 }
 
@@ -1770,6 +1775,21 @@ function desenharTipoDaCaneta() {
  * As abertas do resumo, sem as que já saíram daqui como "acabou", e por cima as abertas
  * daqui que o computador ainda não publicou ("aguardando o computador").
  */
+/** A primeira dose dividida com a caneta anterior (etapa 23): Não/Sim e, no Sim, as duas partes e o total. */
+function desenharDivisaoDaCaneta() {
+    desenharEscolhas($('caneta-divisao'), [[false, 'Não'], [true, 'Sim']], estado.caneta.dividida, (valor) => {
+        estado.caneta.dividida = valor;
+        desenharDivisaoDaCaneta();
+    });
+    $('caneta-divisao-campos').hidden = !estado.caneta.dividida;
+    atualizarTotalDaCaneta();
+}
+
+function atualizarTotalDaCaneta() {
+    const total = registros.totalDaPrimeiraDose($('caneta-anterior').value, $('caneta-desta').value);
+    $('caneta-total').textContent = total === null ? '—' : `${total} U`;
+}
+
 async function desenharCanetas() {
     const locais = (await itensLocais()).filter((e) => e.tipo === 'caneta');
     const acabaram = new Set(locais.filter((e) => e.caneta === 'acabou').map((e) => e.canetaId));
@@ -1783,6 +1803,7 @@ async function desenharCanetas() {
         marca.append(icone('seringa'));
         const texto = elemento('span', 'txt', nova.rotulo);
         texto.append(elemento('small', null, `Aberta em ${diaMes(nova.abertaEm)} · aguardando o computador`));
+        if (typeof nova.primeira === 'string' && nova.primeira) texto.append(elemento('small', null, nova.primeira));
         item.append(marca, texto);
         lista.append(item);
     }
@@ -1794,6 +1815,7 @@ async function desenharCanetas() {
         const texto = elemento('span', 'txt', c.rotulo);
         const vence = dias < 0 ? `passou da validade em ${diaMes(c.vence_em)}` : dias === 0 ? 'vence hoje' : `vence em ${diaMes(c.vence_em)}`;
         texto.append(elemento('small', dias <= 3 ? 'atencao' : null, `Aberta em ${diaMes(c.aberta_em ?? '')} · ${vence}`));
+        if (typeof c.primeira === 'string' && c.primeira) texto.append(elemento('small', null, c.primeira));
         const botao = elemento('button', 'acabou', 'Acabou');
         botao.type = 'button';
         botao.setAttribute('aria-label', `A caneta ${c.rotulo} acabou ou foi descartada`);
@@ -1810,6 +1832,7 @@ async function abrirUmaCaneta() {
     const r = registros.caneta({
         acao: 'abrir', tipo: estado.caneta.tipo, nome: $('caneta-nome').value, apelido: $('caneta-apelido').value,
         abertaEm: $('caneta-data').value, validade: $('caneta-validade').value,
+        dividida: estado.caneta.dividida, anterior: $('caneta-anterior').value, desta: $('caneta-desta').value,
     });
     if (!r.ok) {
         $('caneta-erro').textContent = Object.values(r.erros).join(' ');
@@ -1821,7 +1844,8 @@ async function abrirUmaCaneta() {
     try {
         const c = r.conteudo;
         const rotulo = `${c.insulina ?? registros.TIPOS_DE_INSULINA[c.tipo]}${c.apelido ? ` (${c.apelido})` : ''}`;
-        await enfileirar('caneta', c, { resumo: `Abriu a caneta: ${rotulo}`, momento: registros.momentoLocal(new Date()), caneta: 'abrir', rotulo, abertaEm: c.aberta_em, criado: Date.now() });
+        const primeira = c.primeira_anterior ? `1ª dose: ${c.primeira_anterior} U da anterior + ${c.primeira_desta} U desta (${registros.totalDaPrimeiraDose(c.primeira_anterior, c.primeira_desta)} U)` : undefined;
+        await enfileirar('caneta', c, { resumo: `Abriu a caneta: ${rotulo}`, momento: registros.momentoLocal(new Date()), caneta: 'abrir', rotulo, abertaEm: c.aberta_em, criado: Date.now(), primeira });
         aviso('Caneta guardada e cifrada. Enviando…');
         mostrar('inicio');
         enviarFila();
@@ -2051,6 +2075,8 @@ async function iniciar() {
     $('abrir-nota-refeicao').dataset.rotulo = 'Nota';
     document.querySelectorAll('[data-ir]').forEach((botao) => botao.addEventListener('click', () => {
         if (botao.dataset.ir === 'medicao') delete $('medicao-valor').dataset.aberta;
+        // A hipo sem medição volta para onde foi aberta: o Início (etapa 23) ou a glicemia.
+        if (botao.dataset.ir === 'hipo') $('hipo-voltar').dataset.ir = botao.id === 'inicio-hipo' ? 'inicio' : 'medicao';
         mostrar(botao.dataset.ir);
     }));
     $('botao-ler-qr').addEventListener('click', () => lerQr('paciente'));
@@ -2116,6 +2142,12 @@ async function iniciar() {
         resumoDaDose));
     $('botao-enviar-caneta').addEventListener('click', abrirUmaCaneta);
     $('caneta-validade').addEventListener('input', () => { $('caneta-validade').value = $('caneta-validade').value.replace(/\D/g, '').slice(0, 2); });
+    for (const id of ['caneta-anterior', 'caneta-desta']) {
+        $(id).addEventListener('input', () => {
+            $(id).value = $(id).value.replace(/[^\d,.]/g, '').slice(0, 6);
+            atualizarTotalDaCaneta();
+        });
+    }
     $('duracao-menos').addEventListener('click', () => passoDaDuracao(-5));
     $('duracao-mais').addEventListener('click', () => passoDaDuracao(5));
     $('botao-enviar-atividade').addEventListener('click', () => enviarRegistro('atividade',

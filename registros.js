@@ -225,8 +225,12 @@ function diaValido(data, hoje) {
  * A caneta (ou refil) de insulina (etapa 20), igual ao CanetaService do PC: `abrir`
  * (tipo, nome e apelido opcionais, o dia em que abriu e a validade de 1 a 90 dias) ou
  * `acabou` (o id e o dia em que abriu, os do resumo, e o dia em que acabou).
+ *
+ * Etapa 23: a primeira dose dividida com a caneta anterior (`dividida`, com `anterior` e
+ * `desta` em unidades), como no PC: as duas partes juntas, cada uma de 0,05 a 100 U e a soma
+ * até 100 U. A dose lançada na Insulina não muda: o detalhe fica só na caneta.
  */
-export function caneta({ acao, tipo, nome, apelido, abertaEm, validade, id, em }, agora = new Date()) {
+export function caneta({ acao, tipo, nome, apelido, abertaEm, validade, id, em, dividida = false, anterior, desta }, agora = new Date()) {
     const erros = {};
     const hoje = `${agora.getFullYear()}-${dois(agora.getMonth() + 1)}-${dois(agora.getDate())}`;
     if (acao === 'acabou') {
@@ -247,8 +251,39 @@ export function caneta({ acao, tipo, nome, apelido, abertaEm, validade, id, em }
     if (dia) erros.abertaEm = dia === 'futuro' ? 'O dia em que abriu não pode ficar no futuro.' : 'Informe o dia em que abriu.';
     const dias = /^\d{1,2}$/.test(String(validade ?? '').trim()) ? Number(validade) : NaN;
     if (!(dias >= 1 && dias <= 90)) erros.validade = 'Informe de 1 a 90 dias.';
+    const primeira = dividida === true ? primeiraDividida(anterior, desta, erros) : {};
 
-    return resultado(erros, { acao, tipo, insulina: n || undefined, apelido: a || undefined, aberta_em: abertaEm, validade_dias: dias });
+    return resultado(erros, { acao, tipo, insulina: n || undefined, apelido: a || undefined, aberta_em: abertaEm, validade_dias: dias, ...primeira });
+}
+
+/** As duas partes da primeira dose (etapa 23), em centésimos para somar, como o CanetaService do PC. */
+function primeiraDividida(anterior, desta, erros) {
+    const regra = 'Informe de 0,05 a 100 unidades, com até 2 casas.';
+    const a = decimal(anterior, 2, 5, 10000);
+    const d = decimal(desta, 2, 5, 10000);
+    if (a === null) erros.anterior = String(anterior ?? '').trim() === '' ? 'Informe quanto saiu da caneta anterior.' : regra;
+    if (d === null) erros.desta = String(desta ?? '').trim() === '' ? 'Informe quanto saiu desta caneta.' : regra;
+    if (a !== null && d !== null && centesimos(a) + centesimos(d) > 10000) erros.desta = 'A dose inteira (as duas partes) pode ter até 100 unidades.';
+
+    return { primeira_anterior: a ?? undefined, primeira_desta: d ?? undefined };
+}
+
+/** "4,5" → 450 (o texto já passou por `decimal`). */
+function centesimos(texto) {
+    const [inteiro, casas = ''] = texto.split(',');
+
+    return Number(inteiro) * 100 + Number(casas.padEnd(2, '0'));
+}
+
+/** O total da primeira dose dividida, "32" ou "4,5", para mostrar no formulário; null sem as duas partes válidas. */
+export function totalDaPrimeiraDose(anterior, desta) {
+    const a = decimal(anterior, 2, 5, 10000);
+    const d = decimal(desta, 2, 5, 10000);
+    if (a === null || d === null) return null;
+    const total = centesimos(a) + centesimos(d);
+    const casas = total % 100;
+
+    return casas === 0 ? String(total / 100) : `${Math.floor(total / 100)},${String(casas).padStart(2, '0').replace(/0$/, '')}`;
 }
 
 /**
