@@ -10,8 +10,8 @@
  */
 importScripts('avisos.js', 'monitor.js');
 
-const VERSAO = 'medaz-155a41739af0';
-const ARQUIVOS = ["./","./app.css","./app.js","./armazenamento.js","./avisos.js","./camera.js","./cofre.js","./cripto.js","./envio.js","./faixas.js","./fila.js","./icones/icone-180.png","./icones/icone-192.png","./icones/icone-512.png","./icones/logo-claro.svg","./icones/logo.svg","./icones/nome-claro.svg","./icones/simbolo-claro.svg","./icones/simbolo.svg","./index.html","./manifest.webmanifest","./monitor.js","./periodos.js","./registros.js","./vendor/jsQR.js"];
+const VERSAO = 'medaz-582615405ab4';
+const ARQUIVOS = ["./","./app.css","./app.js","./armazenamento.js","./avisos.js","./camera.js","./cofre.js","./cripto.js","./envio.js","./faixas.js","./fila.js","./historico.js","./icones/icone-180.png","./icones/icone-192.png","./icones/icone-512.png","./icones/logo-claro.svg","./icones/logo.svg","./icones/nome-claro.svg","./icones/simbolo-claro.svg","./icones/simbolo.svg","./index.html","./manifest.webmanifest","./monitor.js","./periodos.js","./registros.js","./vendor/jsQR.js"];
 
 self.addEventListener('install', (evento) => {
     evento.waitUntil(caches.open(VERSAO).then((cache) => cache.addAll(ARQUIVOS)).then(() => self.skipWaiting()));

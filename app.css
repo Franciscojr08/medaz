@@ -341,3 +341,123 @@ a.botao { text-decoration: none; }
 .lista-simples li.ligada svg.i { color: var(--alvo); }
 .lista-simples li.desligada { color: var(--suave); }
 #botao-mostrar-valor[aria-pressed="false"] { color: var(--suave); }
+
+/* ---------------------------------------- Etapa 24: Diário e Editar -- */
+.barra button { width: 64px; }
+.segmentos.quatro button { font-size: 13px; padding: 0 2px; }
+.origem { display: flex; gap: 8px; align-items: flex-start; background: var(--branco); border-radius: 14px; padding: 10px 12px; font-size: 13px; color: var(--suave); line-height: 1.4; }
+.origem svg.i { width: 18px; height: 18px; color: var(--principal); margin-top: 1px; }
+.origem b { color: var(--tinta); }
+
+/* a grade do diário: a data fica parada ao rolar de lado */
+.tab-rola { overflow-x: auto; margin: 0 calc(-1 * var(--borda)); padding: 0 var(--borda); -webkit-overflow-scrolling: touch; }
+table.diario { border-collapse: separate; border-spacing: 0; font-size: 13px; min-width: 640px; background: var(--branco); border-radius: 14px; overflow: hidden; }
+.diario th, .diario td { border-bottom: 1px solid #edf3f1; border-right: 1px solid #edf3f1; padding: 4px; text-align: center; vertical-align: middle; min-width: 56px; height: 58px; }
+.diario thead th { height: auto; padding: 8px 4px; font-size: 11.5px; font-weight: 700; color: var(--suave); background: #f6faf9; }
+.diario th.extra, .diario td.extra { background: #fafcfb; }
+.diario .dia { position: sticky; left: 0; z-index: 1; background: var(--branco); min-width: 64px; text-align: left; padding-left: 10px; font-weight: 700; color: var(--navy); }
+.diario thead .dia { background: #f6faf9; }
+.diario .dia small { display: block; font-size: 11px; font-weight: 600; color: var(--suave); }
+.diario .dia.hoje { box-shadow: inset 4px 0 0 var(--menta); }
+.diario .dia .marcas { display: block; font-size: 10.5px; font-weight: 600; color: var(--acima); }
+.diario button.cel { border: 0; border-radius: 9px; width: 100%; min-height: 42px; padding: 3px 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-weight: 800; font-size: 15px; line-height: 1.05; }
+.diario button.cel + button.cel { margin-top: 3px; }
+.diario button.cel small { font-size: 10px; font-weight: 600; opacity: .85; }
+.diario button.cel svg.i { width: 11px; height: 11px; stroke-width: 3; }
+.diario button.cel .linha-valor { display: inline-flex; align-items: center; gap: 2px; }
+.cel.faixa-hipo, .cel.faixa-hipo_grave { background: #fca5a5; color: #450a0a; }
+.cel.faixa-abaixo { background: #bae6fd; color: #082f49; }
+.cel.faixa-alvo { background: #86efac; color: #052e16; }
+.cel.faixa-acima { background: #fcd34d; color: #451a03; }
+.cel.faixa-muito_acima { background: #c2410c; color: #fff; }
+.cel.local { outline: 2px dashed rgba(13, 59, 69, .35); outline-offset: -3px; }
+.legenda { display: flex; flex-wrap: wrap; gap: 6px; }
+.legenda span { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 700; border-radius: 7px; padding: 3px 8px; }
+.legenda svg.i { width: 12px; height: 12px; stroke-width: 3; }
+
+/* tudo do dia */
+.dia-bloco h2 { margin: 4px 2px 8px; font-size: 14px; font-weight: 800; color: var(--navy); display: flex; justify-content: space-between; gap: 8px; }
+.dia-bloco h2 small { font-weight: 600; color: var(--suave); font-size: 12.5px; }
+.ev { display: flex; gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid #edf3f1; font-size: 14px; width: 100%; background: none; border-left: 0; border-right: 0; border-bottom: 0; text-align: left; }
+.ev:first-child { border-top: 0; }
+.ev .h { width: 42px; font-size: 12px; font-weight: 700; color: var(--suave); flex: none; }
+.ev .marca { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; flex: none; background: var(--fundo); color: var(--suave); }
+.ev .marca svg.i { width: 17px; height: 17px; stroke-width: 2.4; }
+.ev .t { flex: 1; min-width: 0; font-weight: 600; line-height: 1.25; }
+.ev .t small { display: block; font-weight: 500; font-size: 12px; color: var(--suave); }
+.ev .n { font-weight: 800; font-size: 16px; white-space: nowrap; text-align: right; }
+.ev .n small { display: block; font-size: 10.5px; font-weight: 700; }
+.totais { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; padding-top: 10px; border-top: 1px dashed #d6e3e0; }
+.totais span { font-size: 12px; font-weight: 700; background: var(--fundo); border-radius: 99px; padding: 3px 10px; color: var(--navy); }
+.marca.tipo-insulina { background: #e0effa; color: #1d6fa5; }
+.marca.tipo-basal { background: #ede9fe; color: #6d28d9; }
+.marca.tipo-refeicao { background: #fdecdc; color: #c2410c; }
+.marca.tipo-atividade { background: #e1f5f1; color: var(--principal); }
+
+/* a lista do Editar */
+.item { background: var(--branco); border-radius: 18px; padding: 13px 14px; box-shadow: 0 1px 2px rgba(13, 59, 69, .06); display: flex; gap: 12px; align-items: center; border: 0; width: 100%; text-align: left; }
+.item .marca { width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; flex: none; background: var(--fundo); color: var(--suave); }
+.item .meio { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.item .l1 { font-weight: 700; font-size: 15px; display: flex; align-items: baseline; gap: 6px; }
+.item .l1 .v { font-size: 21px; font-weight: 800; }
+.item .l2 { display: block; max-width: 100%; font-size: 12.5px; color: var(--suave); margin-top: 2px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item > svg.i { color: var(--principal); }
+.item.excluido { opacity: .7; }
+.item.excluido .l1 { text-decoration: line-through; }
+.estado { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; border-radius: 99px; padding: 2px 8px 2px 6px; margin-top: 6px; }
+.estado svg.i { width: 12px; height: 12px; stroke-width: 2.6; }
+.e-pc { background: #e3f6ea; color: #15803d; }
+.e-caixa { background: #e0effa; color: #1d6fa5; }
+.e-iphone { background: #eef2f3; color: #475569; }
+.e-correcao { background: #fdf1dc; color: #92400e; }
+.e-exclusao, .e-recusada { background: #fde8e8; color: #991b1b; }
+.vazio-editar { text-align: center; color: var(--suave); font-size: 14px; padding: 18px 0; }
+
+/* o formulário no modo de edição */
+.faixa-topo { display: flex; gap: 8px; align-items: center; background: var(--branco); border-radius: 14px; padding: 9px 12px; font-size: 12.5px; color: var(--suave); line-height: 1.35; }
+.faixa-topo svg.i { width: 18px; height: 18px; color: var(--principal); }
+.era { text-align: center; font-size: 12.5px; color: var(--suave); font-weight: 600; margin-top: -4px; }
+.botao-excluir { max-width: 484px; margin: 4px auto 0; width: 100%; border: 0; background: transparent; color: #b42318; font-size: 15px; font-weight: 600; min-height: 40px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.botao-excluir svg.i { width: 18px; height: 18px; }
+#tela-refeicao[data-aba-atual="comeu"] [data-aba]:not([data-aba="comeu"]),
+#tela-refeicao[data-aba-atual="glicemia"] [data-aba]:not([data-aba="glicemia"]),
+#tela-refeicao[data-aba-atual="insulina"] [data-aba]:not([data-aba="insulina"]) { display: none !important; }
+
+/* a folha de baixo: o detalhe e a confirmação da exclusão */
+.veu { position: fixed; inset: 0; background: rgba(8, 28, 32, .42); z-index: 20; }
+.folha-baixo { position: fixed; left: 0; right: 0; bottom: 0; max-width: 520px; margin: 0 auto; background: var(--branco); border-radius: 26px 26px 0 0; padding: 10px 20px calc(24px + env(safe-area-inset-bottom)); z-index: 21; display: flex; flex-direction: column; gap: 10px; max-height: 88vh; overflow-y: auto; }
+.folha-baixo .pega { width: 40px; height: 5px; border-radius: 9px; background: #d6dedd; margin: 0 auto 4px; }
+.folha-baixo h2 { margin: 0; font-size: 19px; }
+.folha-baixo .sub { font-size: 13.5px; color: var(--suave); line-height: 1.4; }
+.grande-valor { display: flex; align-items: center; gap: 12px; }
+.grande-valor b { font-size: 46px; letter-spacing: -1.5px; line-height: 1; }
+.grande-valor small { font-size: 13px; color: var(--suave); font-weight: 600; }
+.linha-info { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid #edf3f1; font-size: 14px; }
+.linha-info span:first-child { color: var(--suave); }
+.linha-info span:last-child { font-weight: 600; text-align: right; }
+.some { background: #fef3f2; border-radius: 14px; padding: 8px 12px; }
+.some div { display: flex; gap: 8px; align-items: center; font-size: 14px; padding: 5px 0; }
+.some div svg.i { width: 16px; height: 16px; color: #b42318; }
+.some div small { color: var(--suave); margin-left: auto; font-size: 12px; }
+.botao.perigo-cheio { background: #b42318; border-color: #b42318; color: #fff; font-weight: 700; }
+
+/* com o iPhone deitado, a grade ocupa a tela toda, sem a barra e o cabeçalho */
+@media (orientation: landscape) and (max-height: 520px) {
+    body.no-diario .barra, body.no-diario #tela-diario .cab, body.no-diario #diario-abas, body.no-diario #diario-origem, body.no-diario #tela-diario .dica { display: none !important; }
+    body.no-diario.com-barra { padding-bottom: 0; }
+    body.no-diario main { max-width: none; }
+    body.no-diario #tela-diario { padding: 8px 12px; }
+    body.no-diario table.diario { min-width: 0; width: 100%; font-size: 12px; }
+    body.no-diario .diario th, body.no-diario .diario td { min-width: 0; height: 50px; }
+    body.no-diario .tab-rola { margin: 0; padding: 0; }
+    body.no-diario #diario-tudo { display: none !important; }
+    body.no-diario #diario-glicemias { display: flex !important; }
+}
+
+/* Etapa 24: a marca da glicemia (Tudo do dia e Editar) com a cor da faixa, como na lista do Início. */
+.ev .marca.faixa-hipo, .ev .marca.faixa-hipo_grave, .item .marca.faixa-hipo, .item .marca.faixa-hipo_grave { background: #fde8e8; color: var(--hipo); }
+.ev .marca.faixa-alvo, .item .marca.faixa-alvo { background: #e3f6ea; color: var(--alvo); }
+.ev .marca.faixa-acima, .item .marca.faixa-acima { background: #fdf1dc; color: var(--acima); }
+.ev .marca.faixa-muito_acima, .item .marca.faixa-muito_acima { background: #fde7dc; color: var(--muito); }
+.ev .marca.faixa-abaixo, .item .marca.faixa-abaixo { background: #e0f2fe; color: var(--abaixo); }
+.ev .n[class*="faixa-"] { background: none; }

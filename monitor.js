@@ -10,6 +10,10 @@
  * - avisoDoMonitor: o texto da notificação, a partir dos alertas que chegaram.
  * - O alerta de teste (motivo "teste", botão Enviar teste no PC, 1.9.1) notifica e não entra
  *   na tela Agora nem nas últimas medições.
+ * - alertaDeCorrecao (etapa 24): a hipo ou a muito alta corrigida (ou excluída) no iPhone vira o
+ *   alerta "corrigido", que diz que era engano e tira o alerta antigo da tela Agora. A correção
+ *   que vira hipo ou muito alta manda, além dele, o alerta comum (alertaDaMedicao). Só o iPhone
+ *   corrige, por isso esta regra não tem par no PHP.
  * - assinar, decifrar e buscar: a mesma conta de cripto.js (pedido HMAC e envelope AES-GCM),
  *   em script clássico, para o service worker falar com o Apps Script.
  */
@@ -22,6 +26,7 @@
     const MINUTOS_DO_SAIU = 60;
     const HORAS_DO_OK = 6;
     const OPCOES_PADRAO = { alta: true, saiu: true, sem_medicao: true, ultima_valor: false, historico_extra: true };
+    const HORAS_DA_CORRECAO = 24; // corrigir o que passou disso não avisa a quem acompanha
     const FAIXAS = { hipo_grave: 'Hipo nível 2', hipo: 'Hipo', abaixo: 'abaixo do alvo', alvo: 'no alvo', acima: 'acima do alvo', muito_acima: 'muito acima' };
 
     const dois = (n) => String(n).padStart(2, '0');
@@ -103,13 +108,67 @@
         };
     }
 
+    const alertaDe = (faixa) => (ehHipo(faixa) ? 'hipo' : faixa === 'muito_acima' ? 'alta' : null);
+
+    /**
+     * A hipo ou a muito alta corrigida (`depois`) ou excluída (`depois` null) no iPhone. Null quando
+     * a medição antiga não tinha alerta, quando continua do mesmo jeito ou quando é de mais de 24 h.
+     *
+     * @param {{antes: {em: string, valor: number, faixa: string, rotulo: string}, depois: {em: string, valor: number, faixa: string, rotulo: string}|null,
+     *          opcoes?: object, nome: string, agora: number}} dados
+     * @returns {{conteudo: object, avisar: boolean}|null}
+     */
+    function alertaDeCorrecao({ antes, depois, opcoes: dadas, nome, agora }) {
+        const opcoes = { ...OPCOES_PADRAO, ...(dadas ?? {}) };
+        const era = alertaDe(antes.faixa);
+        if (!era || agora - ms(antes.em) > HORAS_DA_CORRECAO * 3600000) return null;
+        if (depois && alertaDe(depois.faixa) === era && depois.em === antes.em && depois.valor === antes.valor) return null;
+        const avisar = era === 'hipo' || opcoes.alta === true;
+        const hoje = new Date(agora);
+        const conteudo = {
+            motivo: 'corrigido',
+            em: antes.em,
+            valor: antes.valor,
+            faixa: antes.faixa,
+            rotulo: antes.rotulo,
+            era,
+            nome,
+            avisar,
+            corrigido_em: `${hoje.getFullYear()}-${dois(hoje.getMonth() + 1)}-${dois(hoje.getDate())} ${dois(hoje.getHours())}:${dois(hoje.getMinutes())}`,
+            // A medição certa, se não for de alerta (a de alerta vai no alerta comum, ao lado deste).
+            // O valor dela só vai com a opção de mostrar o valor da última, como na medição comum.
+            novo: depois && !alertaDe(depois.faixa)
+                ? { em: depois.em, valor: opcoes.ultima_valor === true ? depois.valor : null, faixa: depois.faixa, rotulo: depois.rotulo }
+                : null,
+            excluida: depois === null,
+        };
+
+        return { conteudo, avisar };
+    }
+
+    /**
+     * Os acontecimentos do Monitor, já sem o que foi corrigido: o alerta "corrigido" some com o
+     * alerta antigo do mesmo horário e valor e põe no lugar a medição certa (se houver).
+     */
+    function eventosDoMonitor(alertas) {
+        const conteudos = (alertas ?? []).map((a) => a.conteudo).filter((c) => c && typeof c.em === 'string');
+        const corrigidos = conteudos.filter((c) => c.motivo === 'corrigido');
+        const foiCorrigido = (c) => corrigidos.some((x) => x.em === c.em && x.valor === c.valor);
+        const eventos = conteudos.filter((c) => c.motivo !== 'teste' && c.motivo !== 'corrigido' && !foiCorrigido(c));
+        for (const x of corrigidos) {
+            if (x.novo && typeof x.novo.em === 'string') eventos.push({ motivo: 'medicao', em: x.novo.em, valor: x.novo.valor ?? null, faixa: x.novo.faixa, rotulo: x.novo.rotulo, nome: x.nome });
+        }
+
+        return { eventos, foiCorrigido };
+    }
+
     /**
      * O último acontecimento conhecido: o alerta mais novo ou a última medição do resumo do
      * computador, o que for mais recente.
      */
     function ultimoEvento(resumo, alertas) {
-        const eventos = (alertas ?? []).map((a) => a.conteudo).filter((c) => c && typeof c.em === 'string' && c.motivo !== 'teste');
-        if (resumo?.ultima?.em) {
+        const { eventos, foiCorrigido } = eventosDoMonitor(alertas);
+        if (resumo?.ultima?.em && !foiCorrigido({ em: resumo.ultima.em, valor: resumo.ultima.valor })) {
             const u = resumo.ultima;
             let motivo = 'medicao';
             if (ehHipo(u.faixa)) motivo = 'hipo';
@@ -188,17 +247,24 @@
         // Só o que pede aviso, ainda não foi mostrado e é recente (o primeiro push depois do
         // pareamento não desenterra uma hipo de dias atrás).
         const novos = (alertas ?? []).filter((a) => a.conteudo?.avisar === true && !avisados.includes(a.id)
-            && agora - ms(a.conteudo.em) <= MINUTOS_PARA_AVISAR * 60000);
+            && agora - ms(a.conteudo.corrigido_em ?? a.conteudo.em) <= MINUTOS_PARA_AVISAR * 60000);
         const quem = nome || resumo?.nome || (alertas ?? []).map((a) => a.conteudo?.nome).find(Boolean) || 'quem você acompanha';
         for (const a of alertas ?? []) if (!avisados.includes(a.id)) avisados.push(a.id);
         const guardar = avisados.slice(-100);
         const discreto = { tag: 'medaz-monitor', titulo: 'Alerta do Medaz', corpo: 'Toque e use o Face ID para ver.' };
 
-        const novo = novos.sort((a, b) => a.conteudo.em.localeCompare(b.conteudo.em)).at(-1);
+        const quandoFoi = (c) => c.corrigido_em ?? c.em;
+        const novo = novos.sort((a, b) => quandoFoi(a.conteudo).localeCompare(quandoFoi(b.conteudo))).at(-1);
         if (novo) {
             if (!mostrarValor && novo.conteudo.motivo !== 'teste') return { aviso: discreto, avisados: guardar };
             const c = novo.conteudo;
             const hora = horaDe(c.em);
+            if (c.motivo === 'corrigido') {
+                const qual = c.era === 'alta' ? 'A glicemia muito alta' : 'A hipo';
+                const certo = c.excluida ? ' O registro foi excluído.' : c.novo?.valor !== null && c.novo?.valor !== undefined ? ` O valor certo é ${c.novo.valor} mg/dL.` : '';
+
+                return { aviso: { tag: 'medaz-monitor', titulo: `Era engano: ${quem}`, corpo: `${qual} das ${hora} foi corrigida: era ${c.valor} mg/dL.${certo}` }, avisados: guardar };
+            }
             if (c.motivo === 'teste') {
                 return { aviso: { tag: 'medaz-monitor', titulo: 'Teste do Medaz', corpo: `Os alertas de ${quem} chegam neste iPhone. Nada aconteceu: é só um teste.` }, avisados: guardar };
             }
@@ -309,7 +375,7 @@
     }
 
     global.MedazMonitor = {
-        alertaDaMedicao, estadoDoMonitor, avisoDoMonitor, assinar, decifrar, buscar, ms, quando,
+        alertaDaMedicao, alertaDeCorrecao, eventosDoMonitor, estadoDoMonitor, avisoDoMonitor, assinar, decifrar, buscar, ms, quando,
         OPCOES_PADRAO, MINUTOS_PARA_SEGUIR, MINUTOS_PARA_AVISAR, HORAS_DO_OK, FAIXAS,
     };
 })(typeof self !== 'undefined' ? self : globalThis);

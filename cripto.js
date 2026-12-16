@@ -9,8 +9,9 @@
  */
 
 const VERSAO = 1;
-// 'hipo' (a hipo com ajuda sem medição) e 'alerta' (para o Monitor) desde a etapa 22.
-export const TIPOS = ['medicao', 'insulina', 'atividade', 'refeicao', 'marcador', 'caneta', 'hipo', 'pareamento', 'resumo', 'alerta'];
+// 'hipo' (a hipo com ajuda sem medição) e 'alerta' (para o Monitor) desde a etapa 22;
+// 'correcao' e 'exclusao' (corrigir ou excluir um registro já enviado) desde a etapa 24.
+export const TIPOS = ['medicao', 'insulina', 'atividade', 'refeicao', 'marcador', 'caneta', 'hipo', 'correcao', 'exclusao', 'pareamento', 'resumo', 'alerta'];
 const texto = new TextEncoder();
 const leitor = new TextDecoder();
 

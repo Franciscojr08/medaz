@@ -19,6 +19,10 @@
  * com ajuda sem medição e o Monitor: o iPhone de quem acompanha lê o QR do Monitor e só
  * recebe os alertas (regras em monitor.js, script clássico que o service worker também usa).
  * Aqui, cada medição cifra o alerta com a chave de cada Monitor e manda na hora.
+ *
+ * Etapa 24: o Diário (os últimos 3 dias na grade do relatório, ou tudo por hora) e o Editar (as
+ * 3 últimas de cada tipo). Regras em historico.js. O que ainda está na fila se corrige ali mesmo;
+ * o que já saiu vai num envelope de correção ou de exclusão, e o computador aplica quando buscar.
  */
 import { base64url, chaveDeCifra, chaveHmac, cifrar, codigoDeConferencia, deBase64url, decifrar, lerPacoteDePareamento } from './cripto.js';
 import { abrir, chaveDoCofre, criarChaveDeAcesso, mensagemDoCofre, pedirFaceId, salNovo, selar, suportaChaveDeAcesso } from './cofre.js';
@@ -28,10 +32,11 @@ import { chamarScript, mensagemDoErro } from './envio.js';
 import { processarFila } from './fila.js';
 import { PERIODO_ANTES_DA_REFEICAO, PERIODOS_PADRAO, planejarSinais, rotuloDoPeriodo, sugerirComAcompanhamentos, sugerirRefeicao, tipoDeInsulinaProvavel } from './periodos.js';
 import * as registros from './registros.js';
+import * as historico from './historico.js';
 import { FAIXAS, METAS_PADRAO, classificar } from './faixas.js';
 
 const BLOQUEIO_MS = 60 * 1000; // fora da tela por mais que isso: bloqueia
-const TELAS_COM_BARRA = ['inicio', 'hoje'];
+const TELAS_COM_BARRA = ['inicio', 'hoje', 'diario', 'editar'];
 const TELAS_DO_MONITOR = ['monitor', 'monitor-historico'];
 const TELAS_ESCURAS = ['bloqueio', 'camera'];
 const TELAS_COM_TOPO_ESCURO = ['bloqueio', 'inicio', 'camera', 'monitor'];
@@ -63,6 +68,10 @@ const estado = {
     insulina: { periodo: null, sugerido: null, tipo: 'rapida', finalidade: 'refeicao', local: null },
     marcadosHoje: new Set(), // os marcadores do dia já marcados (resumo do computador + o que saiu daqui)
     caneta: { tipo: 'basal', dividida: false },
+    // Etapa 24: a aba do Diário e a do Editar, e o registro em edição (null fora dela).
+    diario: { aba: 'glicemias' },
+    editar: { aba: 'medicao' },
+    edicao: null,
     atividade: { tipo: 'caminhada', intensidade: 'moderada' },
     pararQr: null,
     enviando: false,
@@ -200,6 +209,8 @@ function tempoDesde(ms) {
 // ----------------------------------------------------------------- telas --
 
 function mostrar(nome) {
+    if (estado.edicao && nome !== estado.edicao.tela) sairDaEdicao();
+    fecharFolha();
     document.querySelectorAll('.tela').forEach((tela) => { tela.hidden = tela.id !== `tela-${nome}`; });
     const aberto = estado.cofre !== null;
     const comBarra = aberto && TELAS_COM_BARRA.includes(nome);
@@ -208,17 +219,22 @@ function mostrar(nome) {
     $('barra-monitor').hidden = !comBarraDoMonitor;
     document.body.classList.toggle('com-barra', comBarra || comBarraDoMonitor);
     document.body.classList.toggle('escuro', TELAS_ESCURAS.includes(nome));
+    document.body.classList.toggle('no-diario', nome === 'diario');
     $('cor-do-tema').setAttribute('content', TELAS_COM_TOPO_ESCURO.includes(nome) ? '#0d3b45' : '#eef5f3');
     document.querySelectorAll('#barra button[data-ir], #barra-monitor button[data-ir]').forEach((b) => b.classList.toggle('ativa', b.dataset.ir === nome));
 
     if (nome === 'inicio') atualizarInicio();
     if (nome === 'hoje') mostrarHoje();
     if (nome === 'ajustes') mostrarAjustes();
-    if (nome === 'insulina') abrirInsulina();
+    if (nome === 'diario') mostrarDiario();
+    if (nome === 'editar') mostrarEditar();
+    // No modo de edição, o formulário já veio preenchido (abrirEdicao).
+    const editando = estado.edicao?.tela === nome;
+    if (nome === 'insulina' && !editando) abrirInsulina();
     if (nome === 'canetas') abrirCanetas();
-    if (nome === 'atividade') abrirAtividade();
-    if (nome === 'refeicao') abrirRefeicao();
-    if (nome === 'medicao' && !$('medicao-valor').dataset.aberta) abrirMedicao();
+    if (nome === 'atividade' && !editando) abrirAtividade();
+    if (nome === 'refeicao' && !editando) abrirRefeicao();
+    if (nome === 'medicao' && !editando && !$('medicao-valor').dataset.aberta) abrirMedicao();
     if (nome === 'hipo') abrirHipo();
     if (nome === 'monitor') desenharMonitor();
     if (nome === 'monitor-historico') desenharHistorico();
@@ -359,7 +375,8 @@ async function atualizarEstadoDaFila(erro = null) {
 
 /** Itens da fila e enviados, com o que a tela mostra (aberto do cofre). */
 async function itensLocais() {
-    const itens = [...await banco.fila.listarEnviados(), ...await banco.fila.listar()];
+    const naFila = (await banco.fila.listar()).map((item) => ({ ...item, naFila: true }));
+    const itens = [...await banco.fila.listarEnviados(), ...naFila];
 
     return Promise.all(itens.map(async (item) => {
         try {
@@ -656,8 +673,17 @@ async function concluirPareamento(prf, credencial, sal) {
 async function enfileirar(tipo, conteudo, extra = {}) {
     const envelope = await cifrar(estado.chaveDeCifra, estado.canal, tipo, conteudo);
     const id = JSON.parse(envelope).id;
-    // O que a tela mostra (valor, faixa, horário) vai selado no cofre, nunca em texto.
-    await banco.fila.adicionar({ id, tipo, envelope, criado: Date.now(), local: await selar(estado.cofre, `item:${id}`, extra) });
+    // O que a tela mostra (valor, faixa, horário) vai selado no cofre, nunca em texto. Desde a
+    // etapa 24 vai também o conteúdo inteiro, para o Diário e o Editar sem o computador.
+    await banco.fila.adicionar({ id, tipo, envelope, criado: Date.now(), local: await selar(estado.cofre, `item:${id}`, { ...extra, conteudo }) });
+
+    return id;
+}
+
+/** Troca, ainda na fila, o conteúdo de um envio (o mesmo id): a correção nem chega a sair errada. */
+async function reenfileirar(original, conteudo, extra) {
+    const envelope = await cifrar(estado.chaveDeCifra, estado.canal, original.tipo, conteudo, original.id);
+    await banco.fila.adicionar({ ...original, envelope, local: await selar(estado.cofre, `item:${original.id}`, { ...extra, conteudo }) });
 }
 
 async function enviarFila() {
@@ -888,6 +914,7 @@ function resumoDaDose(c) {
 function previaDaFaixa() {
     const texto = $('medicao-valor').value;
     const valor = Number(texto);
+    mostrarEra('medicao-era', texto, estado.edicao?.item.d.valor);
     if (/^\d{2,3}$/.test(texto) && valor >= 20 && valor <= 600) {
         chip($('medicao-faixa'), classificar(valor, estado.medicao.periodo, estado.metas));
     } else {
@@ -906,6 +933,12 @@ function passoDoValor(delta) {
 async function enviarMedicao() {
     const botao = $('botao-enviar-medicao');
     if (botao.disabled) return;
+    if (estado.edicao) {
+        const r = registros.medicao({ momento: momentoDoFormulario('medicao'), valor: $('medicao-valor').value, periodo: estado.medicao.periodo, observacao: $('medicao-observacao').value, tratamento: $('medicao-tratamento').value, hipo: estado.metas.hipo, sintomas: estado.medicao.sintomas ?? '', ajuda: estado.medicao.ajuda });
+        await salvarCorrecao(botao, 'medicao', r);
+
+        return;
+    }
     const momento = momentoDoFormulario('medicao');
     const periodo = estado.medicao.periodo;
     const r = registros.medicao({ momento, valor: $('medicao-valor').value, periodo, observacao: $('medicao-observacao').value, tratamento: $('medicao-tratamento').value, hipo: estado.metas.hipo, sintomas: estado.medicao.sintomas ?? '', ajuda: estado.medicao.ajuda });
@@ -978,6 +1011,7 @@ function abrirRefeicao() {
     desenharCostume();
     previaDaRefeicao();
     candidatasDaUltima().then((lista) => {
+        if (estado.edicao) return; // corrigindo: a última glicemia considerada não muda daqui
         estado.refeicao.candidatas = lista;
         desenharUltima();
     });
@@ -1081,6 +1115,7 @@ function pararEspera() {
 function previaDaRefeicao() {
     const texto = $('refeicao-glicemia').value;
     const valor = Number(texto);
+    mostrarEra('refeicao-era', texto, estado.edicao?.item.d.glicemia);
     if (/^\d{2,3}$/.test(texto) && valor >= 20 && valor <= 600) {
         chip($('refeicao-faixa'), classificar(valor, PERIODO_ANTES_DA_REFEICAO[estado.refeicao.tipo] ?? null, estado.metas));
     } else {
@@ -1094,6 +1129,27 @@ async function enviarRefeicao() {
     const botao = $('botao-enviar-refeicao');
     if (botao.disabled) return;
     const momento = momentoDoFormulario('refeicao');
+    if (estado.edicao) {
+        await salvarCorrecao(botao, 'refeicao', registros.refeicao({
+            momento,
+            tipo: estado.refeicao.tipo,
+            descricao: $('refeicao-descricao').value,
+            glicemia: $('refeicao-glicemia').value,
+            unidades: $('refeicao-unidades').value,
+            insulinaMomento: estado.refeicao.momento,
+            nome: $('refeicao-nome').value,
+            correcao: estado.refeicao.correcao === 'sim',
+            aplicadoEm: aplicadoNaCorrecao(momento),
+            local: estado.refeicao.local,
+            tratamento: $('refeicao-tratamento').value,
+            hipo: estado.metas.hipo,
+            sintomas: estado.refeicao.sintomas ?? '',
+            ajuda: estado.refeicao.ajuda,
+            observacao: $('refeicao-observacao').value,
+        }));
+
+        return;
+    }
     const r = registros.refeicao({
         momento,
         tipo: estado.refeicao.tipo,
@@ -1249,6 +1305,13 @@ async function prepararAlertas(medicao, anterior, faixa) {
     const { conteudo, avisar, seguir_em: seguirEm } = regras.alertaDaMedicao({
         medicao, anterior, faixa, metas: estado.metas, opcoes: estado.resumo.monitor.opcoes, nome: estado.resumo.monitor.nome, agora: Date.now(),
     });
+    await cifrarParaOsMonitores(conteudo, avisar, seguirEm);
+}
+
+/** Cifra o alerta com a chave de cada Monitor (o mesmo id para todos) e guarda selado até sair. */
+async function cifrarParaOsMonitores(conteudo, avisar, seguirEm = null) {
+    const monitores = monitoresAtivos();
+    if (!monitores.length || !estado.cofre) return;
     const id = base64url(crypto.getRandomValues(new Uint8Array(16)));
     const alertas = [];
     for (const monitor of monitores) {
@@ -1486,12 +1549,15 @@ function desenharMonitor() {
         : `Sem internet neste iPhone. O que aparece aqui é de ${tempoDesde(m.atualizadoEm) ?? 'antes'}.`;
     avisosDoMonitorLigados().then((ligados) => { $('monitor-sem-avisos').hidden = ligados; });
 
-    // As últimas: os alertas (cada medição manda um) e a última do resumo, sem repetir.
+    // As últimas: os alertas (cada medição manda um) e a última do resumo, sem repetir e sem o
+    // que foi corrigido no iPhone (etapa 24).
     const lista = $('monitor-recentes');
     lista.replaceChildren();
     const vistos = new Set();
-    const eventos = [...m.alertas.map((a) => a.conteudo), ...(m.resumo?.ultima ? [m.resumo.ultima] : [])]
-        .filter((c) => c && typeof c.em === 'string' && c.motivo !== 'teste')
+    const { eventos: doAlerta, foiCorrigido } = regras.eventosDoMonitor(m.alertas);
+    const ultima = m.resumo?.ultima && !foiCorrigido({ em: m.resumo.ultima.em, valor: m.resumo.ultima.valor }) ? [m.resumo.ultima] : [];
+    const eventos = [...doAlerta, ...ultima]
+        .filter((c) => c && typeof c.em === 'string')
         .sort((a, b) => b.em.localeCompare(a.em));
     for (const c of eventos) {
         if (vistos.has(c.em) || vistos.size >= 5) continue;
@@ -1898,6 +1964,13 @@ async function enviarRegistro(tipo, montar, descrever) {
     if (botao.disabled) return;
     const momento = momentoDoFormulario(tipo);
     const r = montar(momento);
+    if (estado.edicao) {
+        // A observação não tem campo nestas telas: a que havia continua.
+        const observacao = estado.edicao.item.d.observacao;
+        await salvarCorrecao(botao, tipo, r.ok && observacao && !r.conteudo.observacao ? { ...r, conteudo: { ...r.conteudo, observacao } } : r);
+
+        return;
+    }
     if (!r.ok) {
         $(`${tipo}-erro`).textContent = Object.values(r.erros).join(' ');
 
@@ -2063,6 +2136,668 @@ async function desparear() {
     aviso('Chaves apagadas. Revogue também no computador. A chave de acesso antiga do Medaz pode ser apagada no app Senhas.');
 }
 
+// ------------------------------------------- Diário e Editar (etapa 24) --
+
+const DIAS_DA_SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+const NOME_DO_REGISTRO = { medicao: 'glicemia', refeicao: 'refeição', insulina: 'dose', atividade: 'atividade' };
+const TITULO_DA_EDICAO = { medicao: 'Editar glicemia', refeicao: 'Editar refeição', insulina: 'Editar insulina', atividade: 'Editar atividade' };
+const TITULO_NOVO = { medicao: 'Nova glicemia', refeicao: 'Refeição', insulina: 'Insulina', atividade: 'Atividade física' };
+const ABAS_DA_REFEICAO = [['comeu', 'O que comeu'], ['glicemia', 'Glicemia'], ['insulina', 'Insulina']];
+const ehAlerta = (faixa) => faixa === 'hipo' || faixa === 'hipo_grave' || faixa === 'muito_acima';
+
+/** "qua 16/12, 07:25" (ou "hoje, 07:25"). */
+function quandoCurto(em) {
+    const data = new Date(historico.ms(em));
+    const hoje = dataDe(new Date());
+
+    return `${em.startsWith(hoje) ? 'hoje' : `${DIAS_DA_SEMANA[data.getDay()]} ${diaMes(em.slice(0, 10))}`}, ${em.slice(11, 16)}`;
+}
+
+/** O que o resumo e este iPhone sabem, juntos (regras em historico.js). */
+async function carregarHistorico() {
+    return historico.juntar({ resumo: estado.resumo, locais: await itensLocais() });
+}
+
+/** A correção do que já saiu deste iPhone precisa do Apps Script na versão 11. */
+function correcaoDisponivel() {
+    return estado.resumo?.diario?.aceita === true;
+}
+
+/** Onde o registro está, com o ícone e a cor: a etiqueta da lista e do detalhe. */
+function estadoDoItem(item) {
+    if (item.excluido) return ['e-exclusao', 'lixo', item.excluido === 'fila' ? 'Excluída · esperando a internet' : 'Excluída · sai do computador quando ele buscar'];
+    if (item.correcao?.estado === 'fila') return ['e-correcao', 'lapis', 'Corrigida · esperando a internet'];
+    if (item.correcao?.estado === 'caminho') return ['e-correcao', 'lapis', 'Correção a caminho do computador'];
+    if (item.correcao?.estado === 'conflito') return ['e-recusada', 'alerta', 'Mudou no computador também: escolha lá qual vale'];
+    if (item.correcao?.estado === 'recusada') return ['e-recusada', 'alerta', `Correção recusada: ${item.correcao.motivo || 'confira no computador'}`];
+    if (item.onde === 'iphone') return ['e-iphone', 'sem-rede', 'Só neste iPhone'];
+    if (item.onde === 'caixa') return ['e-caixa', 'nuvem', 'Na caixa postal'];
+
+    return ['e-pc', 'computador', 'No computador'];
+}
+
+function etiquetaDoEstado(item) {
+    const [classe, nomeDoIcone, texto] = estadoDoItem(item);
+
+    return etiqueta(`estado ${classe}`, nomeDoIcone, texto);
+}
+
+/** O cabeçalho da linha do dia: "seg 14/12" e os marcadores do computador. */
+function celulaDoDia(dia, hoje) {
+    const th = elemento('th', `dia${dia === hoje ? ' hoje' : ''}`);
+    th.scope = 'row';
+    const data = new Date(historico.ms(`${dia} 12:00`));
+    th.append(document.createTextNode(DIAS_DA_SEMANA[data.getDay()]), elemento('small', null, diaMes(dia)));
+    const marcas = (estado.resumo?.diario?.marcadores?.[dia] ?? []).map((m) => registros.TIPOS_DE_MARCADOR[m]).filter(Boolean);
+    if (marcas.length) th.append(elemento('span', 'marcas', marcas.join(', ')));
+
+    return th;
+}
+
+function desenharTabelaDoDiario(itens, dias) {
+    const porChave = new Map(itens.map((i) => [i.chave, i]));
+    const medicoes = itens.filter((i) => i.r === 'medicao' && !i.excluido)
+        .map((i) => ({ chave: i.chave, medido_em: i.d.medido_em, valor: Number(i.d.valor), periodo: i.d.periodo ?? null, tratamento: i.d.tratamento ?? null }));
+    const grade = historico.gradeDoDiario({ medicoes, dias, lembretes: estado.resumo?.diario?.lembretes ?? {}, metas: estado.metas });
+    const hoje = dataDe(new Date());
+    const tabela = $('diario-tabela');
+    const cabeca = elemento('thead');
+    const titulos = elemento('tr');
+    const canto = elemento('th', 'dia', 'Dia');
+    canto.scope = 'col';
+    titulos.append(canto);
+    for (const coluna of historico.COLUNAS) {
+        const th = elemento('th', coluna.extra ? 'extra' : null, coluna.rotulo);
+        th.scope = 'col';
+        titulos.append(th);
+    }
+    cabeca.append(titulos);
+    const corpo = elemento('tbody');
+    for (const dia of grade) {
+        const linha = elemento('tr');
+        linha.append(celulaDoDia(dia.data, hoje));
+        for (const coluna of historico.COLUNAS) {
+            const td = elemento('td', coluna.extra ? 'extra' : null);
+            const lista = dia.celulas[coluna.chave] ?? [];
+            for (const m of lista) {
+                const item = porChave.get(m.chave);
+                const botao = elemento('button', `cel faixa-${m.faixa}${item && item.onde !== 'pc' ? ' local' : ''}`);
+                botao.type = 'button';
+                botao.setAttribute('aria-label', `${m.valor} mg/dL às ${m.hora}, ${FAIXAS[m.faixa]}`);
+                const valor = elemento('span', 'linha-valor');
+                valor.append(icone(ICONE_DA_FAIXA[m.faixa] ?? 'check'), document.createTextNode(String(m.valor)));
+                botao.append(valor);
+                if (m.avulsa || m.diaSeguinte || lista.length > 1) botao.append(elemento('small', null, m.hora));
+                botao.addEventListener('click', () => abrirDetalhe(m.chave, 'diario'));
+                td.append(botao);
+            }
+            linha.append(td);
+        }
+        corpo.append(linha);
+    }
+    tabela.replaceChildren(cabeca, corpo);
+
+    // A legenda: cor, ícone e nome de cada faixa (nunca só a cor).
+    $('diario-legenda').replaceChildren(...['hipo_grave', 'hipo', 'abaixo', 'alvo', 'acima', 'muito_acima'].map((faixa) => {
+        const span = elemento('span', `cel faixa-${faixa}`);
+        span.append(icone(ICONE_DA_FAIXA[faixa]), document.createTextNode(FAIXAS[faixa]));
+
+        return span;
+    }));
+}
+
+/** A linha de um registro em "Tudo do dia". */
+function linhaDoEvento(item) {
+    const botao = elemento('button', 'ev');
+    botao.type = 'button';
+    const marca = elemento('span', 'marca');
+    const texto = elemento('span', 't');
+    let numero = null;
+    const d = item.d;
+    if (item.r === 'medicao') {
+        const faixa = classificar(Number(d.valor), d.periodo ?? null, estado.metas);
+        marca.classList.add(`faixa-${faixa}`);
+        marca.append(icone(ICONE_DA_FAIXA[faixa] ?? 'gota'));
+        texto.append(document.createTextNode(rotuloDoPeriodo(d.periodo ?? null, estado.periodos)));
+        if (d.tratamento) texto.append(elemento('small', null, `tratou com ${String(d.tratamento).toLowerCase()}`));
+        numero = elemento('span', `n faixa-${faixa}`, String(d.valor));
+        numero.append(elemento('small', null, FAIXAS[faixa]));
+    } else if (item.r === 'refeicao') {
+        marca.classList.add('tipo-refeicao');
+        marca.append(icone('talher'));
+        texto.append(document.createTextNode(registros.TIPOS_DE_REFEICAO[d.tipo] ?? 'Refeição'));
+        const partes = [d.descricao, d.unidades ? `rápida ${d.unidades} U` : null].filter(Boolean);
+        if (partes.length) texto.append(elemento('small', null, partes.join(' · ')));
+        if (d.glicemia !== undefined && d.glicemia !== null && d.glicemia !== '') {
+            const faixa = classificar(Number(d.glicemia), PERIODO_ANTES_DA_REFEICAO[d.tipo] ?? null, estado.metas);
+            numero = elemento('span', `n faixa-${faixa}`, String(d.glicemia));
+            numero.append(elemento('small', null, FAIXAS[faixa]));
+        }
+    } else if (item.r === 'insulina') {
+        marca.classList.add(d.tipo === 'basal' ? 'tipo-basal' : 'tipo-insulina');
+        marca.append(icone('seringa'));
+        texto.append(document.createTextNode(d.tipo === 'basal' ? 'Basal' : 'Rápida'));
+        const partes = [d.finalidade && d.finalidade !== 'refeicao' ? registros.FINALIDADES_DA_INSULINA[d.finalidade] : null, d.insulina, d.local ? registros.LOCAIS_DE_APLICACAO[d.local] : null].filter(Boolean);
+        if (partes.length) texto.append(elemento('small', null, partes.join(' · ')));
+        numero = elemento('span', 'n', `${d.unidades} U`);
+    } else {
+        marca.classList.add('tipo-atividade');
+        marca.append(icone('atividade'));
+        texto.append(document.createTextNode(registros.TIPOS_DE_ATIVIDADE[d.tipo] ?? 'Atividade'));
+        texto.append(elemento('small', null, `${d.duracao_minutos} min · ${(registros.INTENSIDADES[d.intensidade] ?? '').toLowerCase()}`));
+    }
+    botao.append(elemento('span', 'h', item.em.slice(11, 16)), marca, texto);
+    if (numero) botao.append(numero);
+    botao.addEventListener('click', () => abrirDetalhe(item.chave, 'diario'));
+
+    return botao;
+}
+
+function desenharTudoDoDia(itens, dias) {
+    const caixa = $('diario-tudo');
+    caixa.replaceChildren();
+    const hoje = dataDe(new Date());
+    for (const dia of historico.tudoDoDia(itens, dias)) {
+        const bloco = elemento('div', 'cartao dia-bloco');
+        const data = new Date(historico.ms(`${dia.data} 12:00`));
+        const titulo = elemento('h2', null, dia.data === hoje ? 'Hoje' : `${DIAS_DA_SEMANA[data.getDay()]} ${diaMes(dia.data)}`);
+        titulo.append(elemento('small', null, `${dia.eventos.length} ${dia.eventos.length === 1 ? 'registro' : 'registros'}`));
+        bloco.append(titulo);
+        for (const item of dia.eventos) bloco.append(linhaDoEvento(item));
+        if (!dia.eventos.length) bloco.append(elemento('p', 'dica', 'Nada lançado neste dia.'));
+        const totais = elemento('div', 'totais');
+        if (dia.totais.rapida) totais.append(elemento('span', null, `Rápida ${historico.unidades(dia.totais.rapida)} U`));
+        if (dia.totais.basal) totais.append(elemento('span', null, `Basal ${historico.unidades(dia.totais.basal)} U`));
+        if (totais.children.length) bloco.append(totais);
+        caixa.append(bloco);
+    }
+}
+
+async function mostrarDiario({ buscar = true } = {}) {
+    const dias = historico.tresDias();
+    $('diario-datas').textContent = `${diaMes(dias[0])} a ${diaMes(dias[2])}`;
+    desenharEscolhas($('diario-abas'), [['glicemias', 'Glicemias'], ['tudo', 'Tudo do dia']], estado.diario.aba, (valor) => {
+        estado.diario.aba = valor;
+        mostrarDiario({ buscar: false });
+    });
+    $('diario-glicemias').hidden = estado.diario.aba !== 'glicemias';
+    $('diario-tudo').hidden = estado.diario.aba !== 'tudo';
+
+    const { itens, gerado, depois } = await carregarHistorico();
+    const origem = $('diario-origem');
+    const deste = depois === 1 ? '1 lançamento' : `${depois} lançamentos`;
+    const texto = gerado
+        ? `Do computador até ${diaMes(gerado.slice(0, 10))}, ${gerado.slice(11, 16)}${depois ? `, mais ${deste} deste iPhone depois disso` : ''}.`
+        : 'Só o que saiu deste iPhone. O resto aparece quando o computador publicar.';
+    origem.replaceChildren(icone('info'), elemento('span', null, texto));
+    desenharTabelaDoDiario(itens, dias);
+    desenharTudoDoDia(itens, dias);
+
+    if (buscar) {
+        const antes = estado.resumo;
+        buscarResumo().then(() => { if (!$('tela-diario').hidden && estado.resumo !== antes) mostrarDiario({ buscar: false }); }).catch(() => {});
+    }
+}
+
+// --------------------------------------------------------- a folha de baixo --
+
+let respostaDaFolha = null;
+
+function abrirFolha(conteudo) {
+    $('folha').replaceChildren(elemento('div', 'pega'), ...conteudo);
+    $('veu').hidden = false;
+    $('folha').hidden = false;
+}
+
+function fecharFolha(resposta = false) {
+    if ($('folha')) $('folha').hidden = true;
+    if ($('veu')) $('veu').hidden = true;
+    const responder = respostaDaFolha;
+    respostaDaFolha = null;
+    responder?.(resposta);
+}
+
+function linhaInfo(rotulo, valor) {
+    const linha = elemento('div', 'linha-info');
+    linha.append(elemento('span', null, rotulo), elemento('span', null, valor));
+
+    return linha;
+}
+
+function botaoDaFolha(classe, nomeDoIcone, texto, acao) {
+    const botao = elemento('button', classe);
+    botao.type = 'button';
+    if (nomeDoIcone) botao.append(icone(nomeDoIcone));
+    botao.append(document.createTextNode(texto));
+    botao.addEventListener('click', acao);
+
+    return botao;
+}
+
+/** O detalhe de um registro (toque na grade ou em Tudo do dia), com Editar nas 3 últimas. */
+async function abrirDetalhe(chave, volta) {
+    const { itens } = await carregarHistorico();
+    const item = itens.find((i) => i.chave === chave);
+    if (!item) return;
+    const daRefeicao = item.ref ? itens.find((i) => i.chave === item.ref) : null;
+    const alvo = daRefeicao ?? item;
+    const d = item.d;
+    const titulo = elemento('h2');
+    titulo.id = 'folha-titulo';
+    const corpo = [titulo];
+    const [, , ondeTexto] = estadoDoItem(item);
+
+    if (item.r === 'medicao') {
+        const faixa = classificar(Number(d.valor), d.periodo ?? null, estado.metas);
+        titulo.textContent = `${d.periodo ? rotuloDoPeriodo(d.periodo, estado.periodos) : 'Avulsa'} · ${quandoCurto(d.medido_em)}`;
+        const grande = elemento('div', 'grande-valor');
+        const chipDaFaixa = elemento('span', 'chip');
+        chip(chipDaFaixa, faixa);
+        grande.append(elemento('b', null, String(d.valor)), elemento('small', null, 'mg/dL'), chipDaFaixa);
+        corpo.push(grande);
+        if (daRefeicao) corpo.push(linhaInfo('Da refeição', `${registros.TIPOS_DE_REFEICAO[daRefeicao.d.tipo] ?? 'Refeição'}, ${daRefeicao.em.slice(11, 16)}`));
+        if (d.tratamento) corpo.push(linhaInfo('Tratou com', d.tratamento));
+        if (d.sintomas === false) corpo.push(linhaInfo('Sintomas', 'Não sentiu'));
+        if (d.ajuda === true) corpo.push(linhaInfo('Ajuda', 'Precisou de ajuda (nível 3)'));
+        corpo.push(linhaInfo('Observação', d.observacao || '—'));
+    } else if (item.r === 'refeicao') {
+        titulo.textContent = `${registros.TIPOS_DE_REFEICAO[d.tipo] ?? 'Refeição'} · ${quandoCurto(d.comido_em)}`;
+        corpo.push(linhaInfo('O que comeu', d.descricao || '—'));
+        if (d.glicemia !== undefined && d.glicemia !== null && d.glicemia !== '') {
+            const faixa = classificar(Number(d.glicemia), PERIODO_ANTES_DA_REFEICAO[d.tipo] ?? null, estado.metas);
+            corpo.push(linhaInfo('Glicemia antes', `${d.glicemia} mg/dL · ${FAIXAS[faixa]}`));
+        }
+        if (d.unidades) corpo.push(linhaInfo('Rápida', `${d.unidades} U, ${(registros.MOMENTOS_DA_INSULINA[d.insulina_momento] ?? '').toLowerCase()}${d.correcao ? ', com correção' : ''}`));
+        corpo.push(linhaInfo('Observação', d.observacao || '—'));
+    } else if (item.r === 'insulina') {
+        titulo.textContent = `${d.tipo === 'basal' ? 'Basal' : 'Rápida'} · ${quandoCurto(d.aplicado_em)}`;
+        const grande = elemento('div', 'grande-valor');
+        grande.append(elemento('b', null, String(d.unidades)), elemento('small', null, 'unidades'));
+        corpo.push(grande);
+        if (daRefeicao) corpo.push(linhaInfo('Da refeição', `${registros.TIPOS_DE_REFEICAO[daRefeicao.d.tipo] ?? 'Refeição'}, ${daRefeicao.em.slice(11, 16)}`));
+        if (d.finalidade) corpo.push(linhaInfo('Finalidade', registros.FINALIDADES_DA_INSULINA[d.finalidade] ?? d.finalidade));
+        if (d.insulina) corpo.push(linhaInfo('Insulina', d.insulina));
+        if (d.local) corpo.push(linhaInfo('Local', registros.LOCAIS_DE_APLICACAO[d.local] ?? d.local));
+    } else {
+        titulo.textContent = `${registros.TIPOS_DE_ATIVIDADE[d.tipo] ?? 'Atividade'} · ${quandoCurto(d.inicio_em)}`;
+        const grande = elemento('div', 'grande-valor');
+        grande.append(elemento('b', null, String(d.duracao_minutos)), elemento('small', null, 'minutos'));
+        corpo.push(grande, linhaInfo('Intensidade', registros.INTENSIDADES[d.intensidade] ?? '—'));
+    }
+    corpo.push(linhaInfo('Onde está', ondeTexto));
+
+    if (historico.editavel(itens, alvo) && !alvo.excluido) {
+        corpo.push(botaoDaFolha('botao principal', 'lapis', 'Editar', () => {
+            fecharFolha();
+            abrirEdicao(item.chave, { volta });
+        }));
+    } else {
+        corpo.push(elemento('p', 'dica centro', alvo.excluido ? 'Excluída aqui: sai do computador quando ele buscar.' : 'Só as 3 últimas de cada tipo dão para editar aqui. As outras, no computador.'));
+    }
+    corpo.push(botaoDaFolha('botao', null, 'Fechar', () => fecharFolha()));
+    abrirFolha(corpo);
+}
+
+/** Antes de excluir: o que sai junto (a refeição leva a glicemia e a rápida dela). */
+function confirmarExclusao(item) {
+    const d = item.d;
+    const titulo = elemento('h2', null, `Excluir ${item.r === 'refeicao' ? `${(registros.TIPOS_DE_REFEICAO[d.tipo] ?? 'a refeição').toLowerCase()} de ${quandoCurto(item.em)}` : `esta ${NOME_DO_REGISTRO[item.r]}`}?`);
+    titulo.id = 'folha-titulo';
+    const some = elemento('div', 'some');
+    const linha = (nomeDoIcone, texto, hora) => {
+        const div = elemento('div');
+        div.append(icone(nomeDoIcone), document.createTextNode(texto), elemento('small', null, hora));
+        some.append(div);
+    };
+    if (item.r === 'refeicao') {
+        linha('talher', d.descricao || registros.TIPOS_DE_REFEICAO[d.tipo] || 'Refeição', item.em.slice(11, 16));
+        for (const parte of historico.partesDaRefeicao(item.chave, d)) {
+            if (parte.r === 'medicao') linha('gota', `Glicemia antes: ${parte.d.valor} mg/dL`, parte.d.medido_em.slice(11, 16));
+            else linha('seringa', `Rápida: ${parte.d.unidades} U`, parte.d.aplicado_em.slice(11, 16));
+        }
+    } else if (item.r === 'medicao') {
+        linha('gota', `${d.valor} mg/dL`, item.em.slice(11, 16));
+    } else if (item.r === 'insulina') {
+        linha('seringa', `${d.tipo === 'basal' ? 'Basal' : 'Rápida'}: ${d.unidades} U`, item.em.slice(11, 16));
+    } else {
+        linha('atividade', `${registros.TIPOS_DE_ATIVIDADE[d.tipo] ?? 'Atividade'}, ${d.duracao_minutos} min`, item.em.slice(11, 16));
+    }
+    const sub = item.onde === 'iphone' ? 'Ainda não saiu deste iPhone: some daqui e nem chega ao computador.' : 'Some daqui na hora, e do computador quando ele buscar.';
+
+    return new Promise((resolver) => {
+        respostaDaFolha = resolver;
+        abrirFolha([
+            titulo,
+            elemento('p', 'sub', item.r === 'refeicao' ? `${sub} Sai junto:` : sub),
+            some,
+            botaoDaFolha('botao perigo-cheio', 'lixo', item.r === 'refeicao' ? 'Excluir tudo' : 'Excluir', () => fecharFolha(true)),
+            botaoDaFolha('botao', null, 'Cancelar', () => fecharFolha(false)),
+        ]);
+    });
+}
+
+// ------------------------------------------------------------ a lista do Editar --
+
+function cartaoDoEditar(item) {
+    const d = item.d;
+    const botao = elemento('button', `item${item.excluido ? ' excluido' : ''}`);
+    botao.type = 'button';
+    const marca = elemento('span', 'marca');
+    const meio = elemento('span', 'meio');
+    const l1 = elemento('span', 'l1');
+    const quando = quandoCurto(item.em);
+    if (item.r === 'medicao') {
+        const faixa = classificar(Number(d.valor), d.periodo ?? null, estado.metas);
+        marca.classList.add(`faixa-${faixa}`);
+        marca.append(icone('gota'));
+        l1.append(elemento('span', 'v', String(d.valor)), document.createTextNode('mg/dL'));
+        meio.append(l1, elemento('span', 'l2', `${quando} · ${rotuloDoPeriodo(d.periodo ?? null, estado.periodos).toLowerCase()}${item.ref ? ' (na refeição)' : ''} · ${FAIXAS[faixa]}`));
+    } else if (item.r === 'refeicao') {
+        marca.classList.add('tipo-refeicao');
+        marca.append(icone('talher'));
+        l1.textContent = registros.TIPOS_DE_REFEICAO[d.tipo] ?? 'Refeição';
+        meio.append(l1, elemento('span', 'l2', [quando, d.descricao].filter(Boolean).join(' · ')));
+        const partes = [d.glicemia !== undefined && d.glicemia !== null && d.glicemia !== '' ? `antes ${d.glicemia}` : null, d.unidades ? `rápida ${d.unidades} U` : null].filter(Boolean);
+        if (partes.length) meio.append(elemento('span', 'l2', partes.join(' · ')));
+    } else if (item.r === 'insulina') {
+        marca.classList.add(d.tipo === 'basal' ? 'tipo-basal' : 'tipo-insulina');
+        marca.append(icone('seringa'));
+        l1.append(elemento('span', 'v', String(d.unidades)), document.createTextNode(`U ${d.tipo === 'basal' ? 'basal' : 'rápida'}`));
+        meio.append(l1, elemento('span', 'l2', [quando, item.ref ? 'na refeição' : null, d.insulina, d.local ? registros.LOCAIS_DE_APLICACAO[d.local] : null].filter(Boolean).join(' · ')));
+    } else {
+        marca.classList.add('tipo-atividade');
+        marca.append(icone('atividade'));
+        l1.textContent = `${registros.TIPOS_DE_ATIVIDADE[d.tipo] ?? 'Atividade'} · ${d.duracao_minutos} min`;
+        meio.append(l1, elemento('span', 'l2', `${quando} · ${(registros.INTENSIDADES[d.intensidade] ?? '').toLowerCase()}`));
+    }
+    meio.append(etiquetaDoEstado(item));
+    botao.append(marca, meio);
+    if (!item.excluido) botao.append(icone('chev'));
+    botao.addEventListener('click', () => (item.excluido ? aviso('Excluída aqui: sai do computador quando ele buscar.') : abrirEdicao(item.chave, { volta: 'editar' })));
+
+    return botao;
+}
+
+async function mostrarEditar() {
+    desenharEscolhas($('editar-abas'), [['refeicao', 'Refeições'], ['medicao', 'Glicemias'], ['insulina', 'Insulina'], ['atividade', 'Atividade']], estado.editar.aba, (valor) => {
+        estado.editar.aba = valor;
+        mostrarEditar();
+    });
+    const { itens } = await carregarHistorico();
+    const avisoDaVersao = $('editar-aviso');
+    avisoDaVersao.hidden = correcaoDisponivel();
+    avisoDaVersao.textContent = estado.resumo
+        ? 'Para corrigir o que já saiu deste iPhone, atualize o Apps Script para a versão 11 no computador (Celular → iPhone) e sincronize. O que ainda está na fila se corrige normalmente.'
+        : 'O computador ainda não publicou o resumo: por enquanto, só se corrige o que ainda está na fila.';
+    const lista = $('editar-lista');
+    const ultimos = historico.ultimos(itens, estado.editar.aba);
+    lista.replaceChildren(...ultimos.map(cartaoDoEditar));
+    if (!ultimos.length) lista.append(elemento('p', 'vazio-editar', 'Nada lançado ainda.'));
+}
+
+// -------------------------------------------- o formulário no modo de edição --
+
+/** "era 152" enquanto o valor digitado é outro. */
+function mostrarEra(id, texto, antes) {
+    const caixa = $(id);
+    const mudou = estado.edicao && antes !== undefined && antes !== null && antes !== '' && String(texto) !== String(antes);
+    caixa.hidden = !mudou;
+    if (mudou) caixa.textContent = `era ${antes}`;
+}
+
+function preencherQuando(prefixo, em) {
+    $(`${prefixo}-data`).value = em.slice(0, 10);
+    $(`${prefixo}-hora`).value = em.slice(11, 16);
+    mostrarQuando(prefixo);
+}
+
+const simNao = (valor) => (valor === true ? 'sim' : valor === false ? 'nao' : null);
+
+/**
+ * A hora da rápida na correção da refeição: a que havia, andando junto se a hora de comer
+ * mudou (a glicemia "antes" fica na mais cedo das duas, como no computador).
+ */
+function aplicadoNaCorrecao(momento) {
+    const d = estado.edicao?.item.d;
+    if (!d?.aplicado_em) return undefined;
+    const desvio = historico.ms(momento) - historico.ms(d.comido_em);
+
+    return registros.momentoLocal(new Date(historico.ms(d.aplicado_em) + desvio));
+}
+
+function desenharAbasDaRefeicao() {
+    desenharEscolhas($('refeicao-abas'), ABAS_DA_REFEICAO, $('tela-refeicao').dataset.abaAtual, (valor) => {
+        $('tela-refeicao').dataset.abaAtual = valor;
+        desenharAbasDaRefeicao();
+    });
+}
+
+function textoDaEdicao(item) {
+    const quando = quandoCurto(item.em);
+    if (item.onde === 'iphone') return `${quando} · ainda neste iPhone. A correção troca o envio na fila.`;
+    if (item.onde === 'caixa') return `${quando} · na caixa postal. O computador aplica a correção quando buscar.`;
+
+    return `${quando} · no computador. A correção vai pela caixa postal e vale quando ele buscar.`;
+}
+
+/** Abre o formulário do registro preenchido, com "Salvar correção" e "Excluir". */
+async function abrirEdicao(chave, { volta = 'editar' } = {}) {
+    const { itens } = await carregarHistorico();
+    let item = itens.find((i) => i.chave === chave);
+    let aba = 'comeu';
+    if (item?.ref) {
+        aba = item.r === 'medicao' ? 'glicemia' : 'insulina';
+        item = itens.find((i) => i.chave === item.ref) ?? item;
+    }
+    if (!item) {
+        aviso('Esse registro não está mais aqui. Abra o Diário de novo.');
+
+        return;
+    }
+    if (item.excluido) {
+        aviso('Excluída aqui: sai do computador quando ele buscar.');
+
+        return;
+    }
+    if (!historico.editavel(itens, item)) {
+        aviso('Só as 3 últimas de cada tipo dão para editar aqui. As outras, no computador.');
+
+        return;
+    }
+    if (item.onde !== 'iphone' && !correcaoDisponivel()) {
+        aviso('Para corrigir o que já saiu deste iPhone, atualize o Apps Script para a versão 11 no computador (Celular → iPhone) e sincronize.');
+
+        return;
+    }
+
+    const tela = item.r;
+    const d = item.d;
+    if (tela === 'medicao') {
+        abrirMedicao();
+        $('medicao-valor').value = String(d.valor);
+        preencherQuando('medicao', d.medido_em);
+        Object.assign(estado.medicao, { periodo: d.periodo ?? null, escolhido: true, sugerido: null, sintomas: simNao(d.sintomas), ajuda: d.ajuda === true ? 'sim' : 'nao' });
+        $('medicao-tratamento').value = d.tratamento ?? '';
+        $('medicao-observacao').value = d.observacao ?? '';
+        abrirOpcional($('abrir-nota'), $('bloco-nota'), Boolean(d.observacao));
+        $('abrir-dose').hidden = true;
+        $('ir-hipo').hidden = true;
+        desenharPerguntasDaHipo('medicao', estado.medicao);
+        desenharPeriodosDaMedicao();
+    } else if (tela === 'refeicao') {
+        abrirRefeicao();
+        preencherQuando('refeicao', d.comido_em);
+        $('refeicao-descricao').value = d.descricao ?? '';
+        $('refeicao-glicemia').value = d.glicemia !== undefined && d.glicemia !== null ? String(d.glicemia) : '';
+        $('refeicao-unidades').value = d.unidades ?? '';
+        $('refeicao-nome').value = d.insulina ?? '';
+        $('refeicao-tratamento').value = d.tratamento ?? '';
+        $('refeicao-observacao').value = d.observacao ?? '';
+        abrirOpcional($('abrir-nota-refeicao'), $('bloco-nota-refeicao'), Boolean(d.observacao));
+        Object.assign(estado.refeicao, {
+            tipo: d.tipo, escolhido: true, momento: d.insulina_momento ?? 'antes', correcao: d.correcao ? 'sim' : 'nao', insulinaEm: null, horaTocada: true,
+            local: d.local ?? null, candidatas: [], ultima: null, ultimaTocada: true, sintomas: simNao(d.sintomas), ajuda: d.ajuda === true ? 'sim' : 'nao',
+        });
+        $('refeicao-ultima').hidden = true;
+        $('refeicao-sem-glicemia').hidden = false;
+        $('tela-refeicao').dataset.abaAtual = aba;
+        $('refeicao-abas').hidden = false;
+        desenharAbasDaRefeicao();
+        desenharPerguntasDaHipo('refeicao', estado.refeicao);
+        desenharRefeicao();
+    } else if (tela === 'insulina') {
+        abrirInsulina();
+        preencherQuando('insulina', d.aplicado_em);
+        $('insulina-unidades').value = d.unidades ?? '';
+        $('insulina-nome').value = d.insulina ?? '';
+        Object.assign(estado.insulina, { periodo: d.periodo ?? null, sugerido: null, tipo: d.tipo, finalidade: d.finalidade ?? 'refeicao', local: d.local ?? null });
+        $('ir-canetas').hidden = true;
+        desenharInsulina();
+    } else {
+        abrirAtividade();
+        preencherQuando('atividade', d.inicio_em);
+        $('atividade-duracao').value = String(d.duracao_minutos);
+        Object.assign(estado.atividade, { tipo: d.tipo, intensidade: d.intensidade });
+        desenharAtividade();
+    }
+
+    estado.edicao = { item, tela, volta };
+    $(`${tela}-titulo`).textContent = TITULO_DA_EDICAO[tela];
+    $(`${tela}-fechar`).dataset.ir = volta;
+    $(`${tela}-edicao`).replaceChildren(icone(item.onde === 'iphone' ? 'sem-rede' : item.onde === 'caixa' ? 'nuvem' : 'computador'), elemento('span', null, textoDaEdicao(item)));
+    $(`${tela}-edicao`).hidden = false;
+    $(`botao-enviar-${tela}-texto`).textContent = 'Salvar correção';
+    $(`botao-excluir-${tela}`).hidden = false;
+    $(`${tela}-erro`).textContent = '';
+    if (tela === 'medicao') previaDaFaixa();
+    if (tela === 'refeicao') previaDaRefeicao();
+    mostrar(tela);
+}
+
+/** Volta o formulário ao lançamento comum. */
+function sairDaEdicao() {
+    const tela = estado.edicao?.tela;
+    estado.edicao = null;
+    if (!tela) return;
+    $(`${tela}-titulo`).textContent = TITULO_NOVO[tela];
+    $(`${tela}-fechar`).dataset.ir = 'inicio';
+    $(`${tela}-edicao`).hidden = true;
+    $(`botao-enviar-${tela}-texto`).textContent = 'Enviar';
+    $(`botao-excluir-${tela}`).hidden = true;
+    if (tela === 'medicao') {
+        $('abrir-dose').hidden = false;
+        $('medicao-era').hidden = true;
+        delete $('medicao-valor').dataset.aberta;
+    }
+    if (tela === 'refeicao') {
+        $('refeicao-abas').hidden = true;
+        $('refeicao-sem-glicemia').hidden = true;
+        $('refeicao-era').hidden = true;
+        delete $('tela-refeicao').dataset.abaAtual;
+    }
+}
+
+/** O que a tela Hoje mostra do registro (sem o computador), selado com ele. */
+function extraDoRegistro(tipo, c) {
+    if (tipo === 'medicao') {
+        return { resumo: rotuloDoPeriodo(c.periodo, estado.periodos), valor: c.valor, faixa: classificar(c.valor, c.periodo, estado.metas), momento: c.medido_em };
+    }
+    if (tipo === 'refeicao') {
+        const periodo = PERIODO_ANTES_DA_REFEICAO[c.tipo] ?? null;
+        const glicemia = historico.partesDaRefeicao('x', c).find((p) => p.r === 'medicao');
+        const partes = [registros.TIPOS_DE_REFEICAO[c.tipo], c.descricao, c.unidades ? `rápida ${c.unidades} U${c.correcao ? ' com correção' : ''}` : null].filter(Boolean);
+
+        return { resumo: partes.join(' · '), valor: c.glicemia, faixa: c.glicemia !== undefined ? classificar(c.glicemia, periodo, estado.metas) : null, momento: glicemia?.d.medido_em ?? c.comido_em };
+    }
+    if (tipo === 'insulina') return { resumo: resumoDaDose(c), momento: c.aplicado_em, ...(c.tipo === 'basal' ? { basalEm: c.aplicado_em } : {}) };
+
+    return { resumo: `${registros.TIPOS_DE_ATIVIDADE[c.tipo]} ${c.duracao_minutos} min`, momento: c.inicio_em };
+}
+
+/** A glicemia do registro (a da medição ou a "antes" da refeição), para os alertas do Monitor. */
+function glicemiaDoRegistro(tipo, d, chave) {
+    const m = tipo === 'medicao' ? d : historico.partesDaRefeicao(chave, d).find((p) => p.r === 'medicao')?.d;
+    if (!m || m.valor === undefined || m.valor === null) return null;
+    const valor = Number(m.valor);
+
+    return { em: m.medido_em, valor, periodo: m.periodo ?? null, faixa: classificar(valor, m.periodo ?? null, estado.metas), rotulo: rotuloDoPeriodo(m.periodo ?? null, estado.periodos), tratamento: m.tratamento ?? null, sintomas: m.sintomas ?? null, ajuda: m.ajuda === true };
+}
+
+/**
+ * Os alertas da correção (etapa 24): a que vira hipo ou muito alta avisa como uma medição nova;
+ * a hipo ou a muito alta que deixou de ser (ou foi excluída) avisa que era engano.
+ */
+async function alertasDaCorrecao(item, dados) {
+    const regras = Monitor();
+    if (!regras || !monitoresAtivos().length) return;
+    const antes = glicemiaDoRegistro(item.r, item.d, item.chave);
+    const depois = dados ? glicemiaDoRegistro(item.r, dados, item.chave) : null;
+    if (antes) {
+        const corrigido = regras.alertaDeCorrecao({ antes, depois, opcoes: estado.resumo.monitor.opcoes, nome: estado.resumo.monitor.nome, agora: Date.now() });
+        if (corrigido) await cifrarParaOsMonitores(corrigido.conteudo, corrigido.avisar);
+    }
+    const mudou = !antes || antes.valor !== depois?.valor || antes.em !== depois?.em;
+    if (depois && ehAlerta(depois.faixa) && mudou) {
+        await prepararAlertas(depois, await glicemiaAnterior(depois.em), depois.faixa);
+    }
+}
+
+/**
+ * Grava a correção (dados) ou a exclusão (null). O que ainda está na fila é trocado ou tirado
+ * ali mesmo; o que já saiu vai num envelope de correção ou de exclusão.
+ */
+async function aplicarCorrecao(item, dados) {
+    const original = item.onde === 'iphone' ? (await banco.fila.listar()).find((f) => f.id === item.env) : null;
+    if (original) {
+        if (dados) await reenfileirar(original, dados, extraDoRegistro(item.r, dados));
+        else await banco.fila.remover(original.id);
+    } else {
+        if (!correcaoDisponivel()) throw new Error('versao');
+        await enfileirar(dados ? 'correcao' : 'exclusao', historico.pedidoDeCorrecao(item, dados), { alvo: item.chave });
+    }
+    await alertasDaCorrecao(item, dados);
+}
+
+async function salvarCorrecao(botao, tipo, r) {
+    if (!r.ok) {
+        $(`${tipo}-erro`).textContent = Object.values(r.erros).join(' ');
+
+        return;
+    }
+    $(`${tipo}-erro`).textContent = '';
+    const { item, volta } = estado.edicao;
+    botao.disabled = true;
+    try {
+        await aplicarCorrecao(item, r.conteudo);
+        const avisados = monitoresAtivos().length > 0 && (ehAlerta(glicemiaDoRegistro(item.r, item.d, item.chave)?.faixa) || ehAlerta(glicemiaDoRegistro(item.r, r.conteudo, item.chave)?.faixa));
+        aviso(`Correção salva.${avisados ? ' Quem acompanha você foi avisado.' : ''}${item.onde === 'iphone' ? '' : ' Vale no computador quando ele buscar.'}`);
+        mostrar(volta);
+        enviarAlertas();
+        enviarFila();
+    } catch {
+        $(`${tipo}-erro`).textContent = 'Não deu para salvar a correção. Para corrigir o que já saiu, o Apps Script precisa estar na versão 11.';
+    } finally {
+        botao.disabled = false;
+    }
+}
+
+async function excluirEmEdicao() {
+    if (!estado.edicao) return;
+    const { item, volta, tela } = estado.edicao;
+    if (!(await confirmarExclusao(item))) return;
+    try {
+        await aplicarCorrecao(item, null);
+    } catch {
+        $(`${tela}-erro`).textContent = 'Não deu para excluir. Para excluir o que já saiu, o Apps Script precisa estar na versão 11.';
+
+        return;
+    }
+    aviso(item.onde === 'iphone' ? 'Excluída. Nem chegou a sair deste iPhone.' : 'Excluída. Sai do computador quando ele buscar.');
+    mostrar(volta);
+    enviarAlertas();
+    enviarFila();
+}
+
 // --------------------------------------------------------------- início --
 
 async function iniciar() {
@@ -2154,6 +2889,8 @@ async function iniciar() {
         (momento) => registros.atividade({ momento, duracao: $('atividade-duracao').value, tipo: estado.atividade.tipo, intensidade: estado.atividade.intensidade }),
         (c) => `${registros.TIPOS_DE_ATIVIDADE[c.tipo]} ${c.duracao_minutos} min`));
 
+    for (const tipo of ['medicao', 'refeicao', 'insulina', 'atividade']) $(`botao-excluir-${tipo}`).addEventListener('click', excluirEmEdicao);
+    $('veu').addEventListener('click', () => fecharFolha(false));
     $('botao-enviar-agora').addEventListener('click', async () => { await enviarFila(); mostrarAjustes(); });
     $('botao-desparear').addEventListener('click', desparear);
     $('botao-ativar-avisos').addEventListener('click', () => ativarAvisos().catch(() => aviso('Não foi possível ligar as notificações agora.')));

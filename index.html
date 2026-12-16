@@ -55,6 +55,12 @@
         <symbol id="i-historico" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.6M4 4v4.6h4.6M12 8v4.2l2.8 1.8"/></symbol>
         <symbol id="i-pessoas" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.3"/><path d="M3 19.5a6 6 0 0 1 12 0M15.5 4.9a3.3 3.3 0 0 1 0 6.3M17.5 13.6a6 6 0 0 1 3.5 5.9"/></symbol>
         <symbol id="i-sem-rede" viewBox="0 0 24 24"><path d="M2.5 8.8a14 14 0 0 1 4.3-2.6M10 5.1a14 14 0 0 1 11.5 3.7M5.5 12.2a9 9 0 0 1 3.2-1.9M14.5 10.4a9 9 0 0 1 4 1.8M8.6 15.4a4.5 4.5 0 0 1 6.8 0M12 19h.01M3.5 3.5l17 17"/></symbol>
+    <symbol id="i-lapis" viewBox="0 0 24 24"><path d="M15.5 4.5l4 4L8.5 19.5H4.5v-4zM13.5 6.5l4 4"/></symbol>
+    <symbol id="i-lixo" viewBox="0 0 24 24"><path d="M4.5 6.5h15M9.5 6.5V4.5h5v2M6.5 6.5l1 13.5h9l1-13.5M10.2 10.5v6M13.8 10.5v6"/></symbol>
+    <symbol id="i-gota" viewBox="0 0 24 24"><path d="M12 3.2s6.2 6.6 6.2 11.2a6.2 6.2 0 0 1-12.4 0C5.8 9.8 12 3.2 12 3.2z"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+    <symbol id="i-tabela" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M3.5 14.5h17M9 9.5v10"/></symbol>
     </svg>
 
     <main>
@@ -196,13 +202,15 @@
 
         <!-- Medição -->
         <section id="tela-medicao" class="tela tela-solta com-rodape" hidden>
-            <header class="cab"><h1>Nova glicemia</h1><button type="button" data-ir="inicio" class="redondo" aria-label="Cancelar"><svg class="i"><use href="#i-x"/></svg></button></header>
+            <header class="cab"><h1 id="medicao-titulo">Nova glicemia</h1><button type="button" id="medicao-fechar" data-ir="inicio" class="redondo" aria-label="Cancelar"><svg class="i"><use href="#i-x"/></svg></button></header>
+            <p id="medicao-edicao" class="faixa-topo" hidden></p>
             <div class="cartao">
                 <div class="passo">
                     <button type="button" id="botao-menos" class="menos" aria-label="Diminuir 1"><svg class="i"><use href="#i-menos"/></svg></button>
                     <label class="valor"><span class="sr">Glicemia (mg/dL)</span><input id="medicao-valor" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" placeholder="—"><small>mg/dL</small></label>
                     <button type="button" id="botao-mais" class="menos" aria-label="Aumentar 1"><svg class="i"><use href="#i-mais"/></svg></button>
                 </div>
+                <p id="medicao-era" class="era" hidden></p>
                 <p class="centro"><span id="medicao-faixa" class="chip" hidden></span></p>
             </div>
             <div id="bloco-tratamento" class="cartao" hidden>
@@ -243,37 +251,41 @@
             </div>
             <button type="button" id="ir-hipo" class="botao-sec" data-ir="hipo" hidden><svg class="i"><use href="#i-pessoas"/></svg>Precisei de ajuda e não deu para medir</button>
             <p id="medicao-erro" class="erro" role="alert"></p>
-            <div class="rodape-fixo"><button type="button" id="botao-enviar-medicao" class="botao principal"><svg class="i"><use href="#i-cadeado"/></svg>Enviar</button></div>
+            <div class="rodape-fixo"><button type="button" id="botao-enviar-medicao" class="botao principal"><svg class="i"><use href="#i-cadeado"/></svg><span id="botao-enviar-medicao-texto">Enviar</span></button><button type="button" id="botao-excluir-medicao" class="botao-excluir" hidden><svg class="i"><use href="#i-lixo"/></svg>Excluir esta glicemia</button></div>
         </section>
 
         <!-- Refeição: o que comeu, a glicemia antes e a insulina, num lugar só (nada obrigatório) -->
         <section id="tela-refeicao" class="tela tela-solta com-rodape" hidden>
-            <header class="cab"><h1>Refeição</h1><button type="button" data-ir="inicio" class="redondo" aria-label="Cancelar"><svg class="i"><use href="#i-x"/></svg></button></header>
-            <div id="refeicao-tipo" class="segmentos" role="radiogroup" aria-label="Refeição"></div>
-            <div class="quando">
+            <header class="cab"><h1 id="refeicao-titulo">Refeição</h1><button type="button" id="refeicao-fechar" data-ir="inicio" class="redondo" aria-label="Cancelar"><svg class="i"><use href="#i-x"/></svg></button></header>
+            <p id="refeicao-edicao" class="faixa-topo" hidden></p>
+            <div id="refeicao-abas" class="segmentos" role="radiogroup" aria-label="Parte da refeição" hidden></div>
+            <div id="refeicao-tipo" class="segmentos" role="radiogroup" aria-label="Refeição" data-aba="comeu"></div>
+            <div class="quando" data-aba="comeu">
                 <label class="campo-quando"><svg class="i"><use href="#i-calendario"/></svg><span id="refeicao-data-texto">Hoje</span><input id="refeicao-data" type="date" aria-label="Data"></label>
                 <label class="campo-quando"><svg class="i"><use href="#i-relogio"/></svg><span id="refeicao-hora-texto">--:--</span><input id="refeicao-hora" type="time" aria-label="Começou a comer"></label>
             </div>
-            <p id="refeicao-espera" class="dica centro" role="status" hidden></p>
-            <div class="cartao">
+            <p id="refeicao-espera" class="dica centro" role="status" data-aba="comeu" hidden></p>
+            <div class="cartao" data-aba="comeu">
                 <label class="campo"><span>O que comeu</span><textarea id="refeicao-descricao" maxlength="500" rows="2" placeholder="Ex.: cuscuz com galinha e café"></textarea></label>
                 <div id="refeicao-costume" class="rolo" aria-label="Refeições de costume"></div>
                 <p class="dica">Sem quantidade. Nada aqui é obrigatório: preencha o que tiver.</p>
             </div>
-            <div class="cartao">
+            <div class="cartao" data-aba="glicemia">
                 <p class="rotulo-campo">Glicemia antes</p>
                 <div class="passo">
                     <span></span>
                     <label class="valor"><span class="sr">Glicemia antes (mg/dL)</span><input id="refeicao-glicemia" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" placeholder="—"><small>mg/dL</small></label>
                     <span></span>
                 </div>
+                <p id="refeicao-era" class="era" hidden></p>
                 <p class="centro"><span id="refeicao-faixa" class="chip" hidden></span></p>
+                <p id="refeicao-sem-glicemia" class="dica" hidden>Apagar o valor tira a glicemia da refeição. A medição some do diário, e a refeição continua.</p>
                 <label id="refeicao-ultima" class="opcao-ultima" hidden>
                     <input id="refeicao-usar-ultima" type="checkbox">
                     <span><b>Considerar a última glicemia</b><span id="refeicao-ultima-texto"></span><small>Vale como a glicemia antes sem lançar outra: a medição continua uma só.</small></span>
                 </label>
             </div>
-            <div id="bloco-tratamento-refeicao" class="cartao" hidden>
+            <div id="bloco-tratamento-refeicao" class="cartao" data-aba="glicemia" hidden>
                 <p class="rotulo-campo">Hipoglicemia antes de comer. O que tomou para tratar? (opcional)</p>
                 <div id="refeicao-atalhos" class="rolo" aria-label="Atalhos do tratamento"></div>
                 <label class="campo"><span>Tratamento</span><input id="refeicao-tratamento" type="text" maxlength="200" placeholder="Ex.: suco de laranja"></label>
@@ -285,7 +297,7 @@
                 <p class="dica">Alguém teve de tratar por você. Conta como hipo nível 3.</p>
                 <p id="refeicao-aviso-monitor" class="aviso-monitor" hidden></p>
             </div>
-            <div class="cartao">
+            <div class="cartao" data-aba="insulina">
                 <p class="rotulo-campo">Insulina rápida</p>
                 <label class="campo"><span>Unidades</span><input id="refeicao-unidades" type="text" inputmode="decimal" placeholder="Ex.: 4"></label>
                 <label class="campo"><span>Nome da insulina (opcional)</span><input id="refeicao-nome" type="text" maxlength="60"></label>
@@ -295,14 +307,14 @@
                 <div id="refeicao-local" class="rolo" role="radiogroup" aria-label="Local da aplicação"></div>
                 <p class="dica">O Medaz só registra a dose que você aplicou. Ele não calcula dose.</p>
             </div>
-            <div class="opcionais">
+            <div class="opcionais" data-aba="comeu">
                 <button type="button" id="abrir-nota-refeicao" class="opcional" aria-expanded="false"><svg class="i"><use href="#i-mais"/></svg>Nota</button>
             </div>
-            <div id="bloco-nota-refeicao" class="cartao" hidden>
+            <div id="bloco-nota-refeicao" class="cartao" data-aba="comeu" hidden>
                 <label class="campo"><span>Observação</span><textarea id="refeicao-observacao" maxlength="500" rows="2"></textarea></label>
             </div>
             <p id="refeicao-erro" class="erro" role="alert"></p>
-            <div class="rodape-fixo"><button type="button" id="botao-enviar-refeicao" class="botao principal"><svg class="i"><use href="#i-cadeado"/></svg>Enviar</button></div>
+            <div class="rodape-fixo"><button type="button" id="botao-enviar-refeicao" class="botao principal"><svg class="i"><use href="#i-cadeado"/></svg><span id="botao-enviar-refeicao-texto">Enviar</span></button><button type="button" id="botao-excluir-refeicao" class="botao-excluir" hidden><svg class="i"><use href="#i-lixo"/></svg>Excluir a refeição</button></div>
         </section>
 
         <!-- Hipo com ajuda, sem medição (etapa 22) -->
@@ -331,7 +343,8 @@
 
         <!-- Insulina -->
         <section id="tela-insulina" class="tela tela-solta com-rodape" hidden>
-            <header class="cab"><h1>Insulina</h1><button type="button" data-ir="inicio" class="redondo" aria-label="Cancelar"><svg class="i"><use href="#i-x"/></svg></button></header>
+            <header class="cab"><h1 id="insulina-titulo">Insulina</h1><button type="button" id="insulina-fechar" data-ir="inicio" class="redondo" aria-label="Cancelar"><svg class="i"><use href="#i-x"/></svg></button></header>
+            <p id="insulina-edicao" class="faixa-topo" hidden></p>
             <div class="cartao">
                 <div id="insulina-tipo" class="segmentos" role="radiogroup" aria-label="Tipo de insulina"></div>
                 <div id="insulina-finalidade" class="segmentos" role="radiogroup" aria-label="Finalidade da rápida"></div>
@@ -361,7 +374,7 @@
                 </div>
             </div>
             <p id="insulina-erro" class="erro" role="alert"></p>
-            <div class="rodape-fixo"><button type="button" id="botao-enviar-insulina" class="botao principal"><svg class="i"><use href="#i-cadeado"/></svg>Enviar</button></div>
+            <div class="rodape-fixo"><button type="button" id="botao-enviar-insulina" class="botao principal"><svg class="i"><use href="#i-cadeado"/></svg><span id="botao-enviar-insulina-texto">Enviar</span></button><button type="button" id="botao-excluir-insulina" class="botao-excluir" hidden><svg class="i"><use href="#i-lixo"/></svg>Excluir esta dose</button></div>
         </section>
 
         <!-- Canetas abertas (etapa 20): abrir uma caneta ou refil e marcar a que acabou -->
@@ -397,7 +410,8 @@
 
         <!-- Atividade -->
         <section id="tela-atividade" class="tela tela-solta com-rodape" hidden>
-            <header class="cab"><h1>Atividade física</h1><button type="button" data-ir="inicio" class="redondo" aria-label="Cancelar"><svg class="i"><use href="#i-x"/></svg></button></header>
+            <header class="cab"><h1 id="atividade-titulo">Atividade física</h1><button type="button" id="atividade-fechar" data-ir="inicio" class="redondo" aria-label="Cancelar"><svg class="i"><use href="#i-x"/></svg></button></header>
+            <p id="atividade-edicao" class="faixa-topo" hidden></p>
             <p class="rotulo-campo">Tipo</p>
             <div id="atividade-tipo" class="rolo" role="radiogroup" aria-label="Tipo de atividade"></div>
             <div class="cartao">
@@ -414,7 +428,7 @@
                 <label class="campo-quando"><svg class="i"><use href="#i-relogio"/></svg><span id="atividade-hora-texto">--:--</span><input id="atividade-hora" type="time" aria-label="Início"></label>
             </div>
             <p id="atividade-erro" class="erro" role="alert"></p>
-            <div class="rodape-fixo"><button type="button" id="botao-enviar-atividade" class="botao principal"><svg class="i"><use href="#i-cadeado"/></svg>Enviar</button></div>
+            <div class="rodape-fixo"><button type="button" id="botao-enviar-atividade" class="botao principal"><svg class="i"><use href="#i-cadeado"/></svg><span id="botao-enviar-atividade-texto">Enviar</span></button><button type="button" id="botao-excluir-atividade" class="botao-excluir" hidden><svg class="i"><use href="#i-lixo"/></svg>Excluir esta atividade</button></div>
         </section>
 
         <!-- Hoje -->
@@ -424,6 +438,28 @@
             <div id="hoje-medias" class="numeros"></div>
             <ul id="hoje-lista" class="cartao lista"></ul>
             <p id="hoje-origem" class="dica centro"></p>
+        </section>
+
+        <!-- Diário (etapa 24): os últimos 3 dias, na grade do relatório ou tudo por hora -->
+        <section id="tela-diario" class="tela tela-solta" hidden>
+            <header class="cab"><h1>Diário</h1><span id="diario-datas" class="data-cab"></span></header>
+            <div id="diario-abas" class="segmentos" role="radiogroup" aria-label="O que mostrar"></div>
+            <p id="diario-origem" class="origem"></p>
+            <div id="diario-glicemias" class="pilha">
+                <div class="tab-rola"><table id="diario-tabela" class="diario"></table></div>
+                <div id="diario-legenda" class="legenda"></div>
+                <p class="dica">Toque num valor para ver os detalhes. Extra: avulsa medida naquele momento do dia, com a hora. Com o iPhone deitado, a tabela ocupa a tela toda.</p>
+            </div>
+            <div id="diario-tudo" class="pilha" hidden></div>
+        </section>
+
+        <!-- Editar (etapa 24): as 3 últimas de cada -->
+        <section id="tela-editar" class="tela tela-solta" hidden>
+            <header class="cab"><h1>Editar</h1><span class="data-cab">as 3 últimas</span></header>
+            <div id="editar-abas" class="segmentos quatro" role="radiogroup" aria-label="Tipo de registro"></div>
+            <p id="editar-aviso" class="aviso" hidden></p>
+            <div id="editar-lista" class="pilha"></div>
+            <p class="dica centro">As mais antigas se corrigem no computador. Uma excluída fica riscada aqui até o computador confirmar.</p>
         </section>
 
         <!-- Ajustes -->
@@ -546,11 +582,15 @@
     </main>
 
     <div id="aviso-flutuante" class="aviso-flutuante" role="status" hidden></div>
+    <div id="veu" class="veu" hidden></div>
+    <div id="folha" class="folha-baixo" role="dialog" aria-modal="true" aria-labelledby="folha-titulo" hidden></div>
 
     <nav id="barra" class="barra" hidden>
         <button type="button" data-ir="inicio" class="ativa"><svg class="i"><use href="#i-casa"/></svg><span>Início</span></button>
-        <button type="button" data-ir="medicao" class="fab" aria-label="Nova glicemia"><svg class="i"><use href="#i-mais"/></svg></button>
         <button type="button" data-ir="hoje"><svg class="i"><use href="#i-calendario"/></svg><span>Hoje</span></button>
+        <button type="button" data-ir="medicao" class="fab" aria-label="Nova glicemia"><svg class="i"><use href="#i-mais"/></svg></button>
+        <button type="button" data-ir="diario"><svg class="i"><use href="#i-tabela"/></svg><span>Diário</span></button>
+        <button type="button" data-ir="editar"><svg class="i"><use href="#i-lapis"/></svg><span>Editar</span></button>
     </nav>
     <nav id="barra-monitor" class="barra barra-monitor" hidden>
         <button type="button" data-ir="monitor" class="ativa"><svg class="i"><use href="#i-casa"/></svg><span>Agora</span></button>

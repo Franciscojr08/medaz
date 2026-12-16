@@ -6,10 +6,12 @@
  * Apps Script, horários e nomes dos lembretes, controles e o id da chave de acesso.
  *
  * A fila guarda o envelope já cifrado para o computador e, em `local`, o selado
- * com o que a tela mostra; "enviados" guarda só o selado dos últimos envios.
+ * com o que a tela mostra; "enviados" guarda só o selado dos últimos envios. Desde a etapa 24 o
+ * selado leva o conteúdo inteiro, e os enviados guardados passaram de 100 para 300: cabem os 3 dias
+ * do Diário e as correções, mesmo com o computador desligado por uma semana.
  */
 const BANCO = 'medaz';
-const MAXIMO_DE_ENVIADOS = 100;
+export const MAXIMO_DE_ENVIADOS = 300;
 let conexao = null;
 
 function abrir() {
